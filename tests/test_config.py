@@ -73,3 +73,12 @@ def test_uc_objects_cannot_be_destroyed_by_bundle():
     for kind in ("catalogs", "schemas", "volumes"):
         for key, res in uc[kind].items():
             assert res.get("lifecycle", {}).get("prevent_destroy") is True, f"{kind}.{key}"
+
+
+def test_dev_target_does_not_rename_resources():
+    # D-22: development mode prefixed schemas with dev_<user>_; presets are used instead.
+    dev = load_yaml("databricks.yml")["targets"]["dev"]
+    assert "mode" not in dev
+    presets = dev["presets"]
+    assert presets["trigger_pause_status"] == "PAUSED"
+    assert not presets.get("name_prefix")

@@ -28,6 +28,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-19 | 2026-11-28 | Proposed | Code layout: package `src/nyc_taxi/` for all logic; thin `src/pipeline/` and `src/jobs/`; jobs import via `--src-root` on `sys.path` | D-11, D-18, D-21 |
 | D-20 | 2026-11-28 | Proposed | Keep `phase0/` in git as frozen evidence; exclude it from the bundle sync and from lint | D-13 |
 | D-21 | 2026-11-28 | Proposed | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
+| D-22 | 2026-11-28 | Proposed | Bundle `dev` target uses presets (schedules paused) instead of `mode: development`, so UC names are not prefixed | D-18 |
 
 ---
 
@@ -253,7 +254,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Clear medallion layout a reviewer recognises; setup is reproducible from the repo; `bundle destroy` cannot wipe data.
 - **Trade-offs accepted:** Catalogs in bundles need the direct deployment engine (fine on CLI 1.28). If development mode renames schemas (docs are unclear), names differ from config; checked with `bundle summary` before deploy.
 - **Expected effect:** `bundle deploy` creates 1 catalog, 5 schemas, 1 Volume; the smoke job sees all of them.
-- **Actual measured effect:** not measured yet
+- **Actual measured effect:** (filled 2026-11-28) First `bundle summary` with `mode: development` showed schemas as `dev_vt5285_raw`, `dev_vt5285_bronze`, … while the catalog and Volume kept plain names. Not deployed; fixed by D-22. Deploy not measured yet.
 - **Evidence:** `resources/uc.yml`, `src/nyc_taxi/config.py`, `tests/test_config.py::test_bundle_schemas_and_volume_match_config`, `tests/test_config.py::test_uc_objects_cannot_be_destroyed_by_bundle`; docs https://docs.databricks.com/aws/en/dev-tools/bundles/resources (catalogs, schemas, volumes, lifecycle)
 - **Related:** D-17, D-19
 
@@ -296,3 +297,18 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-28) First run green on GitHub Actions, Python 3.12: install, ruff, 13 tests, call-graph check; job ≈ 9 s.
 - **Evidence:** `.github/workflows/ci.yml`; local run 2026-11-28 (Python 3.13): ruff passed, 13 tests passed, call graph up to date — (added 2026-11-28) https://github.com/Chessdude02/nyc-tlc-medallion-pipeline/actions/runs/46197746907
 - **Related:** D-12, D-19
+
+## D-22: `dev` target uses presets, not development mode
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** `databricks bundle summary` (owner run, 2026-11-28) showed that `mode: development` renames every schema to `dev_vt5285_<name>`. The catalog and Volume kept their names. `nyc_taxi/config.py` and every table name assume plain schema names, and schemas are `prevent_destroy`, so a wrong deploy would be hard to undo. The docs say modes are optional and presets override mode behavior.
+- **Options considered:**
+  - (a) Drop `mode: development`; set presets `trigger_pause_status: PAUSED` and `pipelines_development: true` — chosen. Keeps the two behaviors that matter (schedules paused for the quota; pipeline dev mode) and no renaming.
+  - (b) Keep the mode and set `name_prefix: ""` — the docs do not say whether an empty prefix switches renaming off; untested.
+  - (c) Keep the prefix and read schema names from the bundle at run time — every table name would carry the user name; worse for the README and dashboards.
+- **Decision:** (a). Job names lose the `[dev vt5285]` prefix (only one user, so nothing to tell apart). `tests/test_config.py::test_dev_target_does_not_rename_resources` fails if `mode` or a `name_prefix` comes back.
+- **Factors:** Names match config; the quota protection stays.
+- **Trade-offs accepted:** Other development-mode extras are off (concurrent job runs; deployment lock disabled). Neither matters for one user. Schedules must still be set `PAUSED` on each job in Phase 5, since a resource's own setting overrides the preset.
+- **Expected effect:** `bundle summary` shows schemas `raw`, `bronze`, `silver`, `gold`, `ml` and job `smoke_import`.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `databricks.yml` (`targets.dev.presets`); docs https://docs.databricks.com/aws/en/dev-tools/bundles/deployment-modes , https://docs.databricks.com/aws/en/dev-tools/bundles/reference (presets)
+- **Related:** D-18

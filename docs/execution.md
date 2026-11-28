@@ -40,7 +40,7 @@ Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
 .
 ├── CLAUDE.md                     # rules for every working session
 ├── README.md                     # project summary (results added only from real runs)
-├── databricks.yml                # main bundle: variables, profile, sync excludes, dev target
+├── databricks.yml                # main bundle: variables, profile, sync excludes, dev target (presets, D-22)
 ├── resources/
 │   ├── uc.yml                    # catalog, 5 schemas, Volume (D-18), all prevent_destroy
 │   └── smoke_job.yml             # Phase 1 smoke test job (D-19)
@@ -87,7 +87,7 @@ flowchart LR
 
 1. `databricks bundle deploy` uploads the repo (minus `phase0/`, `docs/`, `tests/`, `reports/`) to
    `${workspace.file_path}` and creates: catalog `nyc_taxi`; schemas `raw`, `bronze`, `silver`, `gold`, `ml`;
-   managed Volume `nyc_taxi.raw.tlc` (empty); job `[dev <user>] smoke_import` (no schedule).
+   managed Volume `nyc_taxi.raw.tlc` (empty); job `smoke_import` (no schedule). No name prefixes (D-22).
 2. `databricks bundle run smoke_import` starts one serverless Python task (environment version 6):
    `src/jobs/smoke_import.py --src-root ${workspace.file_path}/src --catalog nyc_taxi`.
 3. The script puts `--src-root` on `sys.path`, imports `nyc_taxi.config`, runs `SHOW SCHEMAS IN nyc_taxi`,
@@ -135,7 +135,7 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | What fails | How it shows up | What happens | How to recover |
 |---|---|---|---|
 | CLI login expired | `bundle` commands fail with an auth error | nothing deployed | `databricks auth login --host https://<workspace>.cloud.databricks.com --profile nyc-free` |
-| Schema names renamed by development mode | `bundle summary` shows `dev_<user>_…` schema names | config and bundle disagree | do not deploy; fix with target presets (new decision) |
+| Schema names renamed by development mode (**happened 2026-11-28, before deploy**) | `bundle summary` shows `dev_<user>_…` schema names | config and bundle disagree | do not deploy; `dev` target uses presets instead of `mode` (D-22); test `test_dev_target_does_not_rename_resources` guards it |
 | Catalog/schema/Volume creation refused | `bundle deploy` error | jobs may still deploy | send the error; fall back to a SQL setup script (D-18 option c) |
 | `nyc_taxi` cannot be imported in the job | smoke job fails with `ModuleNotFoundError` | job run fails | check `--src-root` path in the run's parameters; D-19 option (b) as fallback |
 | Schema or Volume missing | smoke JSON shows `exists: false`; job fails | job run fails | re-run `bundle deploy`, check the error |
@@ -150,6 +150,8 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | bundle variable `catalog` | `nyc_taxi` | `databricks.yml` | `resources/uc.yml`, `resources/smoke_job.yml` |
 | bundle variable `serverless_env_version` | `6` | `databricks.yml` | `resources/smoke_job.yml` |
 | `workspace.profile` | `nyc-free` | `databricks.yml` | Databricks CLI |
+| `targets.dev.presets.trigger_pause_status` | `PAUSED` | `databricks.yml` | applied by the CLI to all schedules/triggers at deploy (D-22) |
+| `targets.dev.presets.pipelines_development` | `true` | `databricks.yml` | applied by the CLI to pipelines at deploy (Phase 3) |
 | `DEFAULT_CATALOG` | `nyc_taxi` | `src/nyc_taxi/config.py` | `Names`; test checks it equals the bundle variable |
 | `SCHEMA_RAW/BRONZE/SILVER/GOLD/ML` | `raw`, `bronze`, `silver`, `gold`, `ml` | `config.py` | `Names.schema`; test checks `uc.yml` matches |
 | `RAW_VOLUME` | `tlc` | `config.py` | `Names.volume_root`; test checks `uc.yml` matches |
@@ -236,20 +238,22 @@ D-06 to D-17 set to Decided per owner approval.
 **Commit:** see `git log` for the commit that adds this section.
 
 **Key numbers (real runs):**
-- Local check in the build container, Python 3.13 (not the CI runner): `ruff check .` passed; `pytest -q` 13 passed in 0.09 s; call graph up to date (7 functions/classes, 5 edges).
+- Local check in the build container, Python 3.13 (not the CI runner): `ruff check .` passed; `pytest -q` 13 passed in 0.09 s (14 after the D-22 test); call graph up to date (7 functions/classes, 5 edges).
 - CI on GitHub (Python 3.12), run 46197746907 on commit `c4b294a`: install, lint, unit tests and call-graph check all succeeded (job ≈ 9 s, 22:39:32–22:39:41 UTC).
 - `bundle validate` / `summary` / `deploy` / smoke run on Databricks: not measured yet.
 
 **Problems and fixes:**
 - Ruff linted the Phase 0 notebook (undefined `spark`/`dbutils` are notebook globals). Excluded `phase0/` from ruff (D-20).
-- Docs do not say whether development mode renames UC schemas. Added a `bundle summary` check before deploy.
+- Docs did not say whether development mode renames UC schemas. Owner's `bundle summary` showed it does (`dev_vt5285_raw`, …). Not deployed. Replaced `mode: development` with presets (D-22) and added a test.
+- Owner first ran `validate`/`deploy` inside `phase0/feasibility_bundle/`, which re-created the Phase 0 job; removed again with `bundle destroy`.
 
-**Open items:** owner approval of D-18 to D-21; bundle deploy + smoke run.
+**Open items:** owner approval of D-18 to D-22; bundle summary re-check, deploy + smoke run.
 
 **Next actions**
-- [ ] Owner: `databricks bundle validate`, `databricks bundle summary` — send output (check schema names before deploying)
+- [x] Owner: first `bundle summary` — showed `dev_vt5285_` schema prefix; fixed (D-22)
+- [ ] Owner: `databricks bundle summary` again — schemas must be plain names
 - [ ] Owner: `databricks bundle deploy`, `databricks bundle run smoke_import` — send output
 - [x] D-21 measured (first CI run green)
 - [ ] Fill measured effect of D-18, D-19
-- [ ] Owner: approve or change D-18 to D-21
+- [ ] Owner: approve or change D-18 to D-22
 - [ ] Phase 2 after "go"

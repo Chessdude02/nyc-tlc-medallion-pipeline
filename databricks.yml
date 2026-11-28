@@ -26,5 +26,9 @@ sync:
 
 targets:
   dev:
-    mode: development  # pauses all schedules (protects the daily quota) and prefixes job names with [dev <user>]
     default: true
+    # No `mode: development`: it renames schemas to dev_<user>_<name> (seen in `bundle summary`, 2026-11-28),
+    # which breaks the names in nyc_taxi/config.py. Presets keep the parts we want (D-22).
+    presets:
+      trigger_pause_status: PAUSED  # every schedule/trigger deploys paused (protects the daily quota)
+      pipelines_development: true   # pipelines deploy in development mode (decided again in Phase 3)
