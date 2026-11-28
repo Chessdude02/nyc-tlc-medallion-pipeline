@@ -1,56 +1,169 @@
 # Execution guide
 
-This file must match the code at all times. Phase 0 has no pipeline code yet, so most sections are placeholders
-that Phase 1 fills in.
+This file must match the code at all times (rules in `CLAUDE.md`). Items marked **(planned, Phase N)** do not exist
+in code yet; everything else does.
 
 ## Entry points
 
-| What | Where | Command (PowerShell, from repo root) |
-|---|---|---|
-| Phase 0 feasibility job | `phase0/feasibility_bundle/` | `cd phase0\feasibility_bundle` then `databricks bundle deploy` and `databricks bundle run phase0_feasibility` |
-| Remove Phase 0 job from workspace | same | `databricks bundle destroy` |
+### Local (Windows PowerShell, from the repo root)
 
-Full setup steps: `docs/phase0_setup.md`.
+Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
+
+| What | Command |
+|---|---|
+| Create a virtual environment | `python -m venv .venv` then `.\.venv\Scripts\Activate.ps1` |
+| Install the package + dev tools | `pip install -e ".[dev]"` |
+| Lint | `ruff check .` |
+| Unit tests | `pytest -q` |
+| Regenerate the call graph | `python scripts/gen_callgraph.py` |
+| Check the call graph is current (what CI runs) | `python scripts/gen_callgraph.py --check` |
+
+### Databricks (CLI profile `nyc-free`, from the repo root)
+
+| What | Command |
+|---|---|
+| Check the bundle config | `databricks bundle validate` |
+| Show resolved resource names (no compute) | `databricks bundle summary` |
+| Create/update catalog, schemas, Volume, jobs | `databricks bundle deploy` |
+| Run the Phase 1 smoke test | `databricks bundle run smoke_import` |
+
+`databricks bundle destroy` removes jobs but **cannot** remove the catalog, schemas or Volume (`prevent_destroy`, D-18).
+
+### CI
+
+`.github/workflows/ci.yml` runs on every push and pull request (Ubuntu, Python 3.12):
+`pip install -e ".[dev]"`, `ruff check .`, `pytest -q`, `python scripts/gen_callgraph.py --check`.
 
 ## Folder layout
 
 ```
 .
-├── README.md
+├── CLAUDE.md                     # rules for every working session
+├── README.md                     # project summary (results added only from real runs)
+├── databricks.yml                # main bundle: variables, profile, sync excludes, dev target
+├── resources/
+│   ├── uc.yml                    # catalog, 5 schemas, Volume (D-18), all prevent_destroy
+│   └── smoke_job.yml             # Phase 1 smoke test job (D-19)
+├── src/
+│   ├── nyc_taxi/                 # importable package, pure Python, unit-tested (D-19)
+│   │   ├── config.py             # every UC name and Volume path
+│   │   ├── transforms/           # (planned, Phase 3) pure transform functions
+│   │   ├── features/             # (planned, Phase 4)
+│   │   ├── training/             # (planned, Phase 4)
+│   │   └── scoring/              # (planned, Phase 5)
+│   ├── pipeline/                 # (planned, Phase 3) Lakeflow pipeline source, root_path = src/
+│   └── jobs/
+│       └── smoke_import.py       # Phase 1 smoke test entry point
+├── scripts/
+│   ├── gen_callgraph.py          # writes docs/callgraph.md (pyan3)
+│   ├── download_tlc.ps1          # (planned, Phase 2)
+│   └── upload_to_volume.ps1      # (planned, Phase 2)
+├── tests/test_config.py          # config + bundle YAML consistency tests
+├── reports/metrics.csv           # one row per real run (header only so far)
 ├── docs/
-│   ├── decisions.md          # decision log
-│   ├── execution.md          # this file
-│   └── phase0_setup.md       # Free Edition, CLI install, login, feasibility test steps
-└── phase0/feasibility_bundle/   # throwaway bundle (D-13)
-    ├── databricks.yml        # one serverless job, CLI profile "nyc-free"
-    └── src/phase0_feasibility.ipynb
+│   ├── decisions.md, execution.md, callgraph.md (generated), phase0_setup.md
+├── phase0/feasibility_bundle/    # frozen Phase 0 evidence, not deployed (D-20)
+├── pyproject.toml                # package metadata, dev deps (pinned), ruff + pytest config
+└── .github/workflows/ci.yml
 ```
 
-## Phase 0 notebook: what it does
+## End-to-end flow
 
-`phase0/feasibility_bundle/src/phase0_feasibility.ipynb`, parameters `catalog`, `schema`, `volume`, `cleanup`.
+Solid boxes exist; dashed boxes are planned.
 
-1. Runs a Spark sum over 1M rows (proves serverless compute); records Spark version, session time zone, ANSI mode.
-2. HTTP GET from the driver: 1 KB of `yellow_tripdata_2024-01.parquet`, the full zone lookup CSV (~12 KB), and `pypi.org/simple/lightgbm/`.
-3. `CREATE CATALOG / SCHEMA / VOLUME`, then writes and reads a file at `/Volumes/<catalog>/<schema>/<volume>/`.
-4. If 2 and 3 pass: saves the zone CSV into the Volume and reads it with Spark (proves direct ingestion end to end).
-5. Tries `import lightgbm` and `import mlflow`.
-6. Prints a `check | result | evidence` table, then drops the catalog if `cleanup=true`.
+```mermaid
+flowchart LR
+    PC["Owner PC: download TLC files (Phase 2)"]:::planned --> UP["CLI upload (Phase 2)"]:::planned
+    UP --> VOL["Volume nyc_taxi.raw.tlc<br/>landing/yellow · replay/yellow · reference"]
+    VOL --> BR["bronze (Phase 3)"]:::planned --> SI["silver + quarantine (Phase 3)"]:::planned
+    SI --> GO["gold.zone_hour_demand (Phase 3)"]:::planned
+    GO --> FE["ml features (Phase 4)"]:::planned --> TR["training + MLflow (Phase 4)"]:::planned
+    TR --> RG["UC registry: champion / challenger (Phase 4-5)"]:::planned --> SC["batch scoring (Phase 5)"]:::planned
+    REPLAY["replay job: move 1 month replay → landing (Phase 5)"]:::planned --> VOL
+    classDef planned stroke-dasharray: 5 5
+```
 
-## Failure paths (Phase 0)
+## Single-run walkthrough (Phase 1: smoke test)
+
+1. `databricks bundle deploy` uploads the repo (minus `phase0/`, `docs/`, `tests/`, `reports/`) to
+   `${workspace.file_path}` and creates: catalog `nyc_taxi`; schemas `raw`, `bronze`, `silver`, `gold`, `ml`;
+   managed Volume `nyc_taxi.raw.tlc` (empty); job `[dev <user>] smoke_import` (no schedule).
+2. `databricks bundle run smoke_import` starts one serverless Python task (environment version 6):
+   `src/jobs/smoke_import.py --src-root ${workspace.file_path}/src --catalog nyc_taxi`.
+3. The script puts `--src-root` on `sys.path`, imports `nyc_taxi.config`, runs `SHOW SCHEMAS IN nyc_taxi`,
+   and lists `/Volumes/nyc_taxi/raw/tlc`.
+4. It prints JSON with one entry per schema (`exists: true/false`), the Volume entry count, and `status`.
+   It exits with an error if anything is missing. No tables exist yet; nothing is written.
+
+## Function call graph
+
+Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
+
+- `jobs.smoke_import.main` → `nyc_taxi.config.Names` → `Names.schema`, `Names.volume_root`
+- `Names.table` → `Names.schema`; `Names.volume_path` → `Names.volume_root`
+
+## Key functions
+
+| Name | File | What it does | Inputs | Output |
+|---|---|---|---|---|
+| `Names.schema` | `src/nyc_taxi/config.py` | Fully qualified schema name; rejects unknown schemas | schema name | `catalog.schema` |
+| `Names.table` | `src/nyc_taxi/config.py` | Fully qualified table name | schema, bare table name | `catalog.schema.table` |
+| `Names.volume_root` | `src/nyc_taxi/config.py` | Root path of the raw Volume | — | `/Volumes/<catalog>/raw/tlc` |
+| `Names.volume_path` | `src/nyc_taxi/config.py` | Path of a folder in the Volume | folder | `/Volumes/<catalog>/raw/tlc/<folder>` |
+| `month_file_name` | `src/nyc_taxi/config.py` | TLC file name for a month; validates month and year ≥ 2009 | year, month, service | `yellow_tripdata_YYYY-MM.parquet` |
+| `main` | `src/jobs/smoke_import.py` | Smoke test: import package, check schemas and Volume exist | `--src-root`, `--catalog` | JSON on stdout; exit error on failure |
+| `main` | `scripts/gen_callgraph.py` | Writes or checks `docs/callgraph.md` | `--check` | file / exit code |
+
+## Data flow
+
+| Layer | Object | Status |
+|---|---|---|
+| raw files | Volume `nyc_taxi.raw.tlc`: `landing/yellow/` (Auto Loader input), `replay/yellow/` (held back, D-17), `reference/` (zone lookup) | created by bundle (Phase 1); empty |
+| bronze | schema `nyc_taxi.bronze` | schema only; tables (planned, Phase 3) |
+| silver | schema `nyc_taxi.silver` | schema only; tables, expectations, quarantine (planned, Phase 3) |
+| gold | schema `nyc_taxi.gold` | schema only; `zone_hour_demand` etc. (planned, Phase 3) |
+
+Known input risk from Phase 0: serverless runs in UTC with ANSI mode on; TLC timestamps are New York local time without a zone. Phase 3 decides how to read them.
+
+## ML flow
+
+(planned, Phase 4–5) Schema `nyc_taxi.ml` exists. Features, split dates, model, aliases `champion`/`challenger`
+and the promotion gate (D-09) are not built yet. Training runs on the serverless ML environment (D-16).
+
+## Failure paths
 
 | What fails | How it shows up | What happens | How to recover |
 |---|---|---|---|
-| CLI login | `databricks current-user me` errors | nothing deployed | redo `databricks auth login`; token fallback in `phase0_setup.md` |
-| Bundle deploy | error from `bundle deploy` | no job created | run notebook by hand (setup Step 5), send the error |
-| TLC host blocked (**happened 2026-11-28**) | `FAIL` on "reach …cloudfront…" with `name resolution` error | check 4 is `SKIP` | use local download + upload (D-06 option a, D-17) |
-| Catalog creation blocked | `FAIL` on "create catalog" | Volume checks `SKIP` | try schema in the workspace's default catalog (new decision) |
-| Daily quota exceeded | compute stops / run fails to start | nothing runs until reset | wait for reset; data and settings are kept (per docs) |
+| CLI login expired | `bundle` commands fail with an auth error | nothing deployed | `databricks auth login --host https://<workspace>.cloud.databricks.com --profile nyc-free` |
+| Schema names renamed by development mode | `bundle summary` shows `dev_<user>_…` schema names | config and bundle disagree | do not deploy; fix with target presets (new decision) |
+| Catalog/schema/Volume creation refused | `bundle deploy` error | jobs may still deploy | send the error; fall back to a SQL setup script (D-18 option c) |
+| `nyc_taxi` cannot be imported in the job | smoke job fails with `ModuleNotFoundError` | job run fails | check `--src-root` path in the run's parameters; D-19 option (b) as fallback |
+| Schema or Volume missing | smoke JSON shows `exists: false`; job fails | job run fails | re-run `bundle deploy`, check the error |
+| `bundle destroy` run by mistake | jobs removed | catalog, schemas, Volume and data stay (`prevent_destroy`) | `bundle deploy` again |
+| Daily quota exceeded | runs fail to start / compute stopped | nothing runs until reset | wait for reset; data and settings are kept (docs) |
+| Call graph stale | CI step "Call graph is up to date" fails | PR shows red | `python scripts/gen_callgraph.py`, commit the result |
 
-## Sections filled in later
+## Configuration reference
 
-Flow diagram, single-run walkthrough, call graph, key functions, data flow, ML flow, configuration reference,
-how-to guides: Phase 1 onward.
+| Setting | Default | Where set | Where read |
+|---|---|---|---|
+| bundle variable `catalog` | `nyc_taxi` | `databricks.yml` | `resources/uc.yml`, `resources/smoke_job.yml` |
+| bundle variable `serverless_env_version` | `6` | `databricks.yml` | `resources/smoke_job.yml` |
+| `workspace.profile` | `nyc-free` | `databricks.yml` | Databricks CLI |
+| `DEFAULT_CATALOG` | `nyc_taxi` | `src/nyc_taxi/config.py` | `Names`; test checks it equals the bundle variable |
+| `SCHEMA_RAW/BRONZE/SILVER/GOLD/ML` | `raw`, `bronze`, `silver`, `gold`, `ml` | `config.py` | `Names.schema`; test checks `uc.yml` matches |
+| `RAW_VOLUME` | `tlc` | `config.py` | `Names.volume_root`; test checks `uc.yml` matches |
+| `FOLDER_LANDING_YELLOW` | `landing/yellow` | `config.py` | (planned, Phase 3) Auto Loader path |
+| `FOLDER_REPLAY_YELLOW` | `replay/yellow` | `config.py` | (planned, Phase 5) replay job |
+| `FOLDER_REFERENCE` | `reference` | `config.py` | (planned, Phase 3) zone lookup |
+| job parameter `--src-root` | `${workspace.file_path}/src` | `resources/smoke_job.yml` | `src/jobs/smoke_import.py` |
+
+## How to add things
+
+- **A new month of data:** (planned, Phase 2) download with `scripts/download_tlc.ps1`, upload with `scripts/upload_to_volume.ps1`.
+- **A new gold table:** (planned, Phase 3)
+- **A new feature:** (planned, Phase 4)
+- **A new schema or Volume:** add it to `resources/uc.yml` (with `prevent_destroy: true`) and to `config.py`; `tests/test_config.py` will fail until both match.
 
 ---
 
@@ -99,13 +212,43 @@ how-to guides: Phase 1 onward.
   Fixed by adding the docs hosts to the session environment (approved by owner).
 - The session first opened the wrong repo (toxic-comment classifier). Switched to this repo; nothing was written to the other one.
 
-**Open items:** `bundle destroy`; owner approval of D-06 to D-17.
+**Open items:** none (closed 2026-11-28).
 
 **Next actions**
 - [x] Owner: Steps 1–4 in `docs/phase0_setup.md` (2026-11-28)
 - [x] Fill the feasibility table and measured effect of D-06, D-12, D-13, D-14, D-15
 - [x] Owner: Step 5 (ML env LightGBM check); D-16 filled
 - [x] Owner: catalog `nyc_taxi_phase0_check` confirmed dropped
-- [ ] Owner: `databricks bundle destroy`
-- [ ] Owner: approve or change D-06 to D-17
-- [ ] Phase 1 after "go"
+- [x] Owner: `databricks bundle destroy` (owner report 2026-11-28)
+- [x] Owner: approved D-06 to D-17 (2026-11-28)
+- [x] Phase 1 started after "go"
+
+### Phase 1: repo scaffold (2026-11-28)
+
+**Built:** `CLAUDE.md` (working rules, git conventions, log rules, Phase 0 facts); package `src/nyc_taxi/` with
+`config.py`; main bundle (`databricks.yml`, `resources/uc.yml`, `resources/smoke_job.yml`); smoke job
+`src/jobs/smoke_import.py`; `scripts/gen_callgraph.py` → `docs/callgraph.md`; `tests/test_config.py`; CI workflow;
+`pyproject.toml`; `.gitignore`; `reports/metrics.csv` (header only); README stub. Decisions D-18 to D-21 (Proposed);
+D-06 to D-17 set to Decided per owner approval.
+**Files:** `CLAUDE.md`, `README.md`, `.gitignore`, `pyproject.toml`, `databricks.yml`, `resources/uc.yml`,
+`resources/smoke_job.yml`, `src/nyc_taxi/**`, `src/jobs/smoke_import.py`, `scripts/gen_callgraph.py`,
+`tests/test_config.py`, `.github/workflows/ci.yml`, `reports/metrics.csv`, `docs/callgraph.md`, `docs/decisions.md`, `docs/execution.md`
+**Commit:** see `git log` for the commit that adds this section.
+
+**Key numbers (real runs):**
+- Local check in the build container, Python 3.13 (not the CI runner): `ruff check .` passed; `pytest -q` 13 passed in 0.09 s; call graph up to date (7 functions/classes, 5 edges).
+- CI on GitHub (Python 3.12): not measured yet.
+- `bundle validate` / `summary` / `deploy` / smoke run on Databricks: not measured yet.
+
+**Problems and fixes:**
+- Ruff linted the Phase 0 notebook (undefined `spark`/`dbutils` are notebook globals). Excluded `phase0/` from ruff (D-20).
+- Docs do not say whether development mode renames UC schemas. Added a `bundle summary` check before deploy.
+
+**Open items:** owner approval of D-18 to D-21; bundle deploy + smoke run; first CI result.
+
+**Next actions**
+- [ ] Owner: `databricks bundle validate`, `databricks bundle summary` — send output (check schema names before deploying)
+- [ ] Owner: `databricks bundle deploy`, `databricks bundle run smoke_import` — send output
+- [ ] Fill measured effect of D-18, D-19, D-21
+- [ ] Owner: approve or change D-18 to D-21
+- [ ] Phase 2 after "go"

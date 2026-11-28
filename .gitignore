@@ -1,0 +1,15 @@
+# Databricks bundle local state
+.databricks/
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+# Local data downloads (Phase 2). Never commit TLC files.
+data/
+*.parquet

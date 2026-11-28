@@ -1,0 +1,30 @@
+# Main bundle (Declarative Automation Bundles, formerly Databricks Asset Bundles). See docs/execution.md.
+bundle:
+  name: nyc_taxi
+  engine: direct  # catalogs in bundles need the direct engine (default since CLI 1.3, only engine since 1.20)
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for all project objects (D-18). Must match nyc_taxi.config.DEFAULT_CATALOG.
+    default: nyc_taxi
+  serverless_env_version:
+    description: Serverless environment version for Python job tasks (D-19).
+    default: "6"
+
+workspace:
+  profile: nyc-free  # CLI profile from `databricks auth login` (D-12). No host or secret in the repo.
+
+sync:
+  exclude:
+    - phase0/**  # Phase 0 test bundle; kept in git as evidence, not deployed (D-20)
+    - reports/**
+    - docs/**
+    - tests/**
+
+targets:
+  dev:
+    mode: development  # pauses all schedules (protects the daily quota) and prefixes job names with [dev <user>]
+    default: true

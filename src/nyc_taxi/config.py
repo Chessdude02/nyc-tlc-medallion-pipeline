@@ -1,0 +1,59 @@
+"""Names and paths for Unity Catalog objects (decision D-18).
+
+One place for every catalog, schema, Volume and folder name. Pipeline code, jobs and
+scripts read names from here instead of typing strings. The defaults must match the
+variables in `databricks.yml`; `tests/test_config.py` checks that.
+"""
+
+from dataclasses import dataclass
+
+DEFAULT_CATALOG = "nyc_taxi"
+
+# Medallion schemas plus the raw (files) and ml (features, predictions, models) schemas.
+SCHEMA_RAW = "raw"
+SCHEMA_BRONZE = "bronze"
+SCHEMA_SILVER = "silver"
+SCHEMA_GOLD = "gold"
+SCHEMA_ML = "ml"
+ALL_SCHEMAS = (SCHEMA_RAW, SCHEMA_BRONZE, SCHEMA_SILVER, SCHEMA_GOLD, SCHEMA_ML)
+
+# One managed Volume in the raw schema holds all files (decision D-17).
+RAW_VOLUME = "tlc"
+
+# Folders inside the Volume.
+FOLDER_LANDING_YELLOW = "landing/yellow"  # Auto Loader reads only this folder
+FOLDER_REPLAY_YELLOW = "replay/yellow"  # held-back months; the replay job moves one at a time
+FOLDER_REFERENCE = "reference"  # taxi zone lookup
+
+
+@dataclass(frozen=True)
+class Names:
+    """Fully qualified names for one catalog."""
+
+    catalog: str = DEFAULT_CATALOG
+
+    def schema(self, schema: str) -> str:
+        if schema not in ALL_SCHEMAS:
+            raise ValueError(f"unknown schema {schema!r}; expected one of {ALL_SCHEMAS}")
+        return f"{self.catalog}.{schema}"
+
+    def table(self, schema: str, table: str) -> str:
+        if not table or "." in table:
+            raise ValueError(f"table must be a bare name, got {table!r}")
+        return f"{self.schema(schema)}.{table}"
+
+    @property
+    def volume_root(self) -> str:
+        return f"/Volumes/{self.catalog}/{SCHEMA_RAW}/{RAW_VOLUME}"
+
+    def volume_path(self, folder: str) -> str:
+        return f"{self.volume_root}/{folder.strip('/')}"
+
+
+def month_file_name(year: int, month: int, service: str = "yellow") -> str:
+    """TLC file name for one month, e.g. yellow_tripdata_2024-01.parquet."""
+    if not 1 <= month <= 12:
+        raise ValueError(f"month must be 1..12, got {month}")
+    if year < 2009:
+        raise ValueError(f"TLC trip records start in 2009, got {year}")
+    return f"{service}_tripdata_{year:04d}-{month:02d}.parquet"

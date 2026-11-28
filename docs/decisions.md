@@ -1,6 +1,6 @@
 # Decision log
 
-Rules: see `CLAUDE.md` (added in Phase 1). Only the project owner can mark a decision `Decided`.
+Rules: see `CLAUDE.md`. Only the project owner can mark a decision `Decided`.
 Old entries are never deleted; a changed decision gets a new entry and the old one is marked `Superseded by D-xx`.
 
 ## Summary
@@ -12,18 +12,22 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-03 | 2026-11-28 | Decided | Lakeflow pipeline, Delta tables in Unity Catalog | D-11 |
 | D-04 | 2026-11-28 | Decided | MLflow tracking + Unity Catalog model registry | D-11, D-16 |
 | D-05 | 2026-11-28 | Decided | Start with ~3 months of data; report only rows actually processed | D-01 |
-| D-06 | 2026-11-28 | Proposed | Ingestion path: local download + CLI upload to a Volume (Phase 0: direct download blocked) | D-13, D-17 |
-| D-07 | 2026-11-28 | Proposed | ML target: hourly pickup demand per zone | D-09 |
-| D-08 | 2026-11-28 | Proposed | Monthly replay of held-back months | D-09 |
-| D-09 | 2026-11-28 | Proposed | Promotion gate: beat champion on WAPE without regressing busy zones | D-07, D-08 |
-| D-10 | 2026-11-28 | Proposed | Separate repo from the Azure Spark/Delta repo; READMEs link each other | — |
-| D-11 | 2026-11-28 | Proposed | Use current product names and APIs found in the docs (bundles, `pyspark.pipelines`, model aliases) | D-03, D-04 |
-| D-12 | 2026-11-28 | Proposed | CLI auth by browser login (OAuth U2M), not a personal access token | D-13 |
-| D-13 | 2026-11-28 | Proposed | Phase 0 test = a throwaway bundle that runs the feasibility notebook as a serverless job | D-06, D-12, D-14 |
-| D-14 | 2026-11-28 | Proposed | Phase 0 uses a throwaway catalog that the notebook drops; final names wait for Phase 1 | D-13 |
-| D-15 | 2026-11-28 | Proposed | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
-| D-16 | 2026-11-28 | Proposed | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
-| D-17 | 2026-11-28 | Proposed | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
+| D-06 | 2026-11-28 | Decided | Ingestion path: local download + CLI upload to a Volume (Phase 0: direct download blocked) | D-13, D-17 |
+| D-07 | 2026-11-28 | Decided | ML target: hourly pickup demand per zone | D-09 |
+| D-08 | 2026-11-28 | Decided | Monthly replay of held-back months | D-09 |
+| D-09 | 2026-11-28 | Decided | Promotion gate: beat champion on WAPE without regressing busy zones | D-07, D-08 |
+| D-10 | 2026-11-28 | Decided | Separate repo from the Azure Spark/Delta repo; READMEs link each other | — |
+| D-11 | 2026-11-28 | Decided | Use current product names and APIs found in the docs (bundles, `pyspark.pipelines`, model aliases) | D-03, D-04 |
+| D-12 | 2026-11-28 | Decided | CLI auth by browser login (OAuth U2M), not a personal access token | D-13 |
+| D-13 | 2026-11-28 | Decided | Phase 0 test = a throwaway bundle that runs the feasibility notebook as a serverless job | D-06, D-12, D-14 |
+| D-14 | 2026-11-28 | Decided | Phase 0 uses a throwaway catalog that the notebook drops; final names wait for Phase 1 | D-13 |
+| D-15 | 2026-11-28 | Decided | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
+| D-16 | 2026-11-28 | Decided | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
+| D-17 | 2026-11-28 | Decided | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
+| D-18 | 2026-11-28 | Proposed | Unity Catalog names: catalog `nyc_taxi`; schemas raw, bronze, silver, gold, ml; one Volume `raw.tlc`; created by the bundle and protected from destroy | D-17, D-19 |
+| D-19 | 2026-11-28 | Proposed | Code layout: package `src/nyc_taxi/` for all logic; thin `src/pipeline/` and `src/jobs/`; jobs import via `--src-root` on `sys.path` | D-11, D-18, D-21 |
+| D-20 | 2026-11-28 | Proposed | Keep `phase0/` in git as frozen evidence; exclude it from the bundle sync and from lint | D-13 |
+| D-21 | 2026-11-28 | Proposed | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
 
 ---
 
@@ -88,7 +92,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-01
 
 ## D-06: Ingestion path: local download + CLI upload (pending check)
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Free Edition limits outbound internet to "a limited set of trusted domains". Databricks does not publish the list, so the TLC host may be blocked.
 - **Options considered:** (a) Local download + CLI upload to a Volume — works whatever the network rules are; costs your bandwidth and a manual step. (b) Direct download from a notebook/job into the Volume — fully automated, but only if the TLC host is allowed.
 - **Decision:** Keep (a) as the default until the Phase 0 notebook shows whether (b) works. If (b) works, propose switching (new entry), because it lets the replay job land months on its own.
@@ -100,7 +104,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-13
 
 ## D-07: ML target is hourly pickup demand per zone
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Need a forecasting target that is useful and not trivial.
 - **Options considered:** (a) Hourly pickups per zone — chosen. (b) Fare prediction — fare is mostly a function of distance, so it is a weak forecasting story.
 - **Decision:** Forecast hourly pickup count per pickup zone.
@@ -112,7 +116,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-09
 
 ## D-08: Monthly replay of held-back months
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** A scheduled retrain on static data proves nothing.
 - **Options considered:** (a) Hold back months and land one per job run — chosen. (b) Retrain on the same data each run — shows the job runs, not that it adapts.
 - **Decision:** Load the first N months as history; each job run lands one held-back month.
@@ -124,7 +128,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-06, D-09
 
 ## D-09: Promotion gate
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Need an objective rule for replacing the champion model.
 - **Options considered:** (a) Beat champion on WAPE by ≥ X% with no busy-zone bucket worse by > Y% — chosen. (b) Always promote the newest model — can ship a worse model.
 - **Decision:** As (a). X and Y to be set in Phase 5 from observed run-to-run noise.
@@ -136,7 +140,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-07, D-08
 
 ## D-10: Separate repo from the Azure Spark/Delta project
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** The owner has a separate Azure Spark/Delta performance repo.
 - **Options considered:** (a) Separate repos, READMEs link each other — chosen. (b) One combined repo — mixes two different stories and makes each harder to read.
 - **Decision:** This repo is the managed-platform + ML project; the Azure repo is the raw Spark performance project.
@@ -148,7 +152,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** —
 
 ## D-11: Use current product names and APIs from the docs
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Databricks renames products often. The master prompt uses some older names. Checked the docs on 2026-11-28.
 - **Findings:**
   - "Databricks Asset Bundles" are now **Declarative Automation Bundles**. Still a CLI feature, still configured in `databricks.yml`.
@@ -166,7 +170,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-03, D-04
 
 ## D-12: CLI auth by browser login, not a personal access token
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** The master prompt asks for a personal access token. The docs now label tokens "legacy" and recommend OAuth user-to-machine login.
 - **Options considered:** (a) Browser login, `databricks auth login --host … --profile nyc-free` — chosen. (b) Personal access token — long-lived secret in a file; kept only as a fallback if (a) fails.
 - **Decision:** (a). Tokens expire after 1 hour and are stored in Windows Credential Manager (CLI 1.0.0+).
@@ -178,7 +182,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-13
 
 ## D-13: Phase 0 test is a throwaway bundle running a serverless job
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Phase 0 must prove bundle deploy works on Free Edition with a real deploy. The docs do not mention Free Edition on the bundles pages, so it has to be tested.
 - **Options considered:** (a) A bundle that deploys a job running the feasibility notebook — chosen; one run proves bundle deploy, serverless jobs, network and Unity Catalog. (b) Run the notebook by hand in the UI — proves nothing about bundles. (c) A bundle with a pipeline — uses the single pipeline slot and more quota for no extra information now.
 - **Decision:** (a), in `phase0/feasibility_bundle/`, kept apart from the real bundle (Phase 1).
@@ -190,7 +194,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-06, D-12, D-14
 
 ## D-14: Throwaway catalog for Phase 0
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** The test must create a catalog, schema and Volume. Final names (`nyc_taxi`, …) are a Phase 1 proposal.
 - **Options considered:** (a) `nyc_taxi_phase0_check`, dropped by the notebook at the end — chosen. (b) Create `nyc_taxi` now — fixes names before Phase 1 review.
 - **Decision:** (a). On serverless workspaces, `CREATE CATALOG` with no location uses default storage (per docs).
@@ -202,7 +206,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-13
 
 ## D-15: Require Databricks CLI 1.20.0 or newer
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** The bundle docs say CLI 0.218.0+, but the release notes show the Terraform deployment engine was removed in CLI 1.20.0 (2026-10-07); the direct engine has been the default since 1.3.0.
 - **Options considered:** (a) 1.20.0+ — chosen; one deployment engine, matches current docs. (b) Pin 1.19 — only needed for old Terraform state, which this new repo does not have.
 - **Decision:** (a). `winget install Databricks.DatabricksCLI` installs the latest.
@@ -214,7 +218,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-12, D-13
 
 ## D-16: Train and score on the serverless ML base environment (pending check)
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Phase 4 needs LightGBM. Serverless environment version 6 lists `lightgbm 4.6.0` in the **ML** base environment, not in Standard. Installing from PyPI depends on Free Edition's unpublished trusted-domain list.
 - **Options considered:** (a) ML base environment — chosen if selectable on Free Edition; no install step. (b) `%pip install lightgbm` on Standard — depends on PyPI being reachable and reinstalls every session. (c) scikit-learn `HistGradientBoostingRegressor` — in Standard (scikit-learn 1.7.2), no install, slightly weaker tooling; fallback if (a) and (b) fail.
 - **Decision:** (a), confirmed by Phase 0 Step 6.
@@ -226,7 +230,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-04
 
 ## D-17: Land data by local download + upload; replay moves files inside the Volume
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Phase 0 measured that the workspace cannot resolve the TLC download host (DNS failure), so no notebook or job can download TLC files. The replay job (D-08, Phase 5) was meant to "land the next month" on its own.
 - **Options considered:** (a) Download all months locally once, upload them to the Volume: history months to a landing folder, held-back months to a separate replay folder that Auto Loader does not read. Job task 1 copies one month from replay to landing — chosen. (b) Upload one month by hand before each job run — the job is no longer automatic, which weakens the retraining story. (c) Find another public mirror on the trusted list — unknown list, unreliable, and data provenance gets murky.
 - **Decision:** (a). Same files, same row counts; only the "arrival" is simulated, which the README already has to say (D-08).
@@ -236,3 +240,59 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** not measured yet
 - **Evidence:** Phase 0 job run 2026-11-28, `docs/execution.md` Phase 0 table
 - **Related:** D-06, D-08
+
+## D-18: Unity Catalog names, created by the bundle
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** The master prompt suggests catalog `nyc_taxi` with schemas `raw`, `bronze`, `silver`, `gold`, `ml`, and asks for a proposal, not an assumption. D-17 needs a place for history months, held-back replay months and the zone lookup.
+- **Options considered:**
+  - (a) Catalog `nyc_taxi`; schemas `raw`, `bronze`, `silver`, `gold`, `ml`; **one** managed Volume `nyc_taxi.raw.tlc` with folders `landing/yellow/` (Auto Loader reads only this), `replay/yellow/` (held back), `reference/` (zone lookup). Declared in `resources/uc.yml` with `prevent_destroy: true` — chosen.
+  - (b) Separate Volumes for landing, replay and reference — more objects, and moving a month between Volumes is the same file copy anyway; no gain.
+  - (c) Create objects with a one-off SQL script — works, but the setup is not in code and is easy to forget on a fresh workspace.
+  - (d) Use the workspace's default catalog — avoids one object, but mixes this project with anything else in the workspace.
+- **Decision:** (a). Names live in one place in Python (`src/nyc_taxi/config.py`) and as the `catalog` bundle variable; `tests/test_config.py` fails if they drift apart.
+- **Factors:** Clear medallion layout a reviewer recognises; setup is reproducible from the repo; `bundle destroy` cannot wipe data.
+- **Trade-offs accepted:** Catalogs in bundles need the direct deployment engine (fine on CLI 1.28). If development mode renames schemas (docs are unclear), names differ from config; checked with `bundle summary` before deploy.
+- **Expected effect:** `bundle deploy` creates 1 catalog, 5 schemas, 1 Volume; the smoke job sees all of them.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `resources/uc.yml`, `src/nyc_taxi/config.py`, `tests/test_config.py::test_bundle_schemas_and_volume_match_config`, `tests/test_config.py::test_uc_objects_cannot_be_destroyed_by_bundle`; docs https://docs.databricks.com/aws/en/dev-tools/bundles/resources (catalogs, schemas, volumes, lifecycle)
+- **Related:** D-17, D-19
+
+## D-19: Code layout and how Databricks code imports it
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** The master prompt layout puts `transforms/`, `features/`, `training/`, `scoring/` directly under `src/`. Pipeline files and job tasks on serverless must import shared code. Docs: serverless has no fixed working directory ("use absolute paths"); a pipeline's `root_path` is added to `sys.path`; notebook tasks cannot take task libraries.
+- **Options considered:**
+  - (a) One package `src/nyc_taxi/` (with `transforms/`, `features/`, `training/`, `scoring/` inside) for all logic. Pipeline source in `src/pipeline/` with pipeline `root_path` = `src/`. Job entry points are Python files in `src/jobs/` that receive `--src-root ${workspace.file_path}/src` and put it on `sys.path` — chosen.
+  - (b) Build a wheel with a bundle `artifacts` section and install it on every task — standard, but needs a local Python build step on Windows and the build tool from PyPI on each deploy; more to break for no gain at this size.
+  - (c) Notebooks with `%run` — not unit-testable, and no clean imports.
+  - (d) Keep the prompt's flat `src/transforms/...` layout — works with `sys.path`, but folder names like `features` or `training` are generic enough to clash with installed packages; one named package avoids that.
+- **Decision:** (a). Python job tasks use serverless environment version `6` (Phase 0 ran Spark 4.2.0 / Python 3.12.3). Changes the prompt's layout: `src/transforms/` → `src/nyc_taxi/transforms/` (same for features, training, scoring).
+- **Factors:** Same import path in tests, pipeline and jobs; no build step; both mechanisms are in the docs.
+- **Trade-offs accepted:** Each job entry point has 3 lines of `sys.path` setup. Training tasks will need the ML environment (D-16); how a job task selects it is checked in Phase 4.
+- **Expected effect:** The smoke job imports `nyc_taxi` on Databricks with no install step.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/jobs/smoke_import.py`, `resources/smoke_job.yml`; docs https://docs.databricks.com/aws/en/ldp/import-workspace-files , https://docs.databricks.com/aws/en/compute/serverless/limitations , https://docs.databricks.com/aws/en/dev-tools/bundles/examples
+- **Related:** D-11, D-18, D-21
+
+## D-20: Keep `phase0/` as frozen evidence
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** D-13 marked the Phase 0 bundle as throwaway. D-06, D-12 to D-16 cite it as evidence.
+- **Options considered:** (a) Keep it unchanged in git; exclude it from the main bundle's sync and from ruff — chosen. (b) Delete it — breaks the evidence links in decided entries. (c) Move it under `docs/` — changes paths that entries already cite.
+- **Decision:** (a).
+- **Factors:** Evidence stays checkable.
+- **Trade-offs accepted:** One extra folder a reader has to skip; the README will say what it is.
+- **Expected effect:** Main bundle never deploys the Phase 0 job.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `databricks.yml` (`sync.exclude`), `pyproject.toml` (`extend-exclude`)
+- **Related:** D-13
+
+## D-21: CI scope
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** The master prompt asks for lint + unit tests on a Linux runner. Login is browser-based (D-12), so CI has no Databricks credentials.
+- **Options considered:** (a) GitHub Actions on Python 3.12: `ruff check`, `pytest`, and `gen_callgraph.py --check` (fails if `docs/callgraph.md` is stale) — chosen. (b) Also deploy the bundle from CI — needs a service principal secret in GitHub; not needed for a single-owner portfolio project. (c) Lint and tests only — the call graph would drift from the code.
+- **Decision:** (a). PySpark-based tests are added in Phase 3 when there are transforms to test (pyspark is not installed in CI yet).
+- **Factors:** Keeps `docs/callgraph.md` honest automatically; matches serverless Python version.
+- **Trade-offs accepted:** Bundle config errors are only caught by `bundle validate` on the owner's machine.
+- **Expected effect:** Every push shows a green or red check.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `.github/workflows/ci.yml`; local run 2026-11-28 (Python 3.13): ruff passed, 13 tests passed, call graph up to date
+- **Related:** D-12, D-19
