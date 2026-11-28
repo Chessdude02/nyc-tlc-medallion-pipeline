@@ -24,11 +24,12 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-15 | 2026-11-28 | Decided | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
 | D-16 | 2026-11-28 | Decided | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
 | D-17 | 2026-11-28 | Decided | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
-| D-18 | 2026-11-28 | Proposed | Unity Catalog names: catalog `nyc_taxi`; schemas raw, bronze, silver, gold, ml; one Volume `raw.tlc`; created by the bundle and protected from destroy | D-17, D-19 |
+| D-18 | 2026-11-28 | Proposed (catalog-creation part superseded by D-23) | Unity Catalog names: catalog `nyc_taxi`; schemas raw, bronze, silver, gold, ml; one Volume `raw.tlc`; created by the bundle and protected from destroy | D-17, D-19 |
 | D-19 | 2026-11-28 | Proposed | Code layout: package `src/nyc_taxi/` for all logic; thin `src/pipeline/` and `src/jobs/`; jobs import via `--src-root` on `sys.path` | D-11, D-18, D-21 |
 | D-20 | 2026-11-28 | Proposed | Keep `phase0/` in git as frozen evidence; exclude it from the bundle sync and from lint | D-13 |
 | D-21 | 2026-11-28 | Proposed | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
 | D-22 | 2026-11-28 | Proposed | Bundle `dev` target uses presets (schedules paused) instead of `mode: development`, so UC names are not prefixed | D-18 |
+| D-23 | 2026-11-28 | Proposed | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
 
 ---
 
@@ -243,7 +244,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-06, D-08
 
 ## D-18: Unity Catalog names, created by the bundle
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Proposed — (2026-11-28) the part "catalog created by the bundle" is superseded by D-23; names and Volume layout unchanged
 - **Context:** The master prompt suggests catalog `nyc_taxi` with schemas `raw`, `bronze`, `silver`, `gold`, `ml`, and asks for a proposal, not an assumption. D-17 needs a place for history months, held-back replay months and the zone lookup.
 - **Options considered:**
   - (a) Catalog `nyc_taxi`; schemas `raw`, `bronze`, `silver`, `gold`, `ml`; **one** managed Volume `nyc_taxi.raw.tlc` with folders `landing/yellow/` (Auto Loader reads only this), `replay/yellow/` (held back), `reference/` (zone lookup). Declared in `resources/uc.yml` with `prevent_destroy: true` — chosen.
@@ -254,7 +255,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Clear medallion layout a reviewer recognises; setup is reproducible from the repo; `bundle destroy` cannot wipe data.
 - **Trade-offs accepted:** Catalogs in bundles need the direct deployment engine (fine on CLI 1.28). If development mode renames schemas (docs are unclear), names differ from config; checked with `bundle summary` before deploy.
 - **Expected effect:** `bundle deploy` creates 1 catalog, 5 schemas, 1 Volume; the smoke job sees all of them.
-- **Actual measured effect:** (filled 2026-11-28) First `bundle summary` with `mode: development` showed schemas as `dev_vt5285_raw`, `dev_vt5285_bronze`, … while the catalog and Volume kept plain names. Not deployed; fixed by D-22. Deploy not measured yet.
+- **Actual measured effect:** (filled 2026-11-28) First `bundle summary` with `mode: development` showed schemas as `dev_vt5285_raw`, `dev_vt5285_bronze`, … while the catalog and Volume kept plain names. Not deployed; fixed by D-22. (added 2026-11-28) Second attempt: `bundle deploy` failed to create the catalog (`400 INVALID_STATE: Metastore storage root URL does not exist`), so schemas and Volume were not created; job `smoke_import` was created. See D-23.
 - **Evidence:** `resources/uc.yml`, `src/nyc_taxi/config.py`, `tests/test_config.py::test_bundle_schemas_and_volume_match_config`, `tests/test_config.py::test_uc_objects_cannot_be_destroyed_by_bundle`; docs https://docs.databricks.com/aws/en/dev-tools/bundles/resources (catalogs, schemas, volumes, lifecycle)
 - **Related:** D-17, D-19
 
@@ -309,6 +310,22 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Names match config; the quota protection stays.
 - **Trade-offs accepted:** Other development-mode extras are off (concurrent job runs; deployment lock disabled). Neither matters for one user. Schedules must still be set `PAUSED` on each job in Phase 5, since a resource's own setting overrides the preset.
 - **Expected effect:** `bundle summary` shows schemas `raw`, `bronze`, `silver`, `gold`, `ml` and job `smoke_import`.
-- **Actual measured effect:** not measured yet
+- **Actual measured effect:** (filled 2026-11-28) Owner's second `bundle summary`: schemas `raw`, `bronze`, `silver`, `gold`, `ml`; job `smoke_import`. No prefixes.
 - **Evidence:** `databricks.yml` (`targets.dev.presets`); docs https://docs.databricks.com/aws/en/dev-tools/bundles/deployment-modes , https://docs.databricks.com/aws/en/dev-tools/bundles/reference (presets)
 - **Related:** D-18
+
+## D-23: Create the catalog once with SQL; the bundle manages schemas and the Volume
+- **Date:** 2026-11-28 · **Status:** Proposed · **Replaces:** the "catalog created by the bundle" part of D-18
+- **Context:** `databricks bundle deploy` (owner run, 2026-11-28) failed: `cannot create resources.catalogs.nyc_taxi: Metastore storage root URL does not exist. Default Storage is enabled in your account. You can use the UI to create a new catalog using Default Storage, or please provide a storage location for the catalog. (400 INVALID_STATE)` from `POST /api/2.1/unity-catalog/catalogs`. In Phase 0, SQL `CREATE CATALOG IF NOT EXISTS` with no location worked on the same workspace (D-14), matching the default-storage docs. Free Edition does not allow custom storage locations, so "provide a storage location" is not an option.
+- **Options considered:**
+  - (a) Create the catalog once with SQL (`scripts/create_catalog.sql`, run in the SQL editor); bundle keeps schemas and the Volume with `catalog_name: ${var.catalog}` — chosen.
+  - (b) Create it in Catalog Explorer by hand — same result, but the exact statement is not in the repo.
+  - (c) A job task that runs `CREATE CATALOG` — schemas are created at deploy time, before any job runs, so the first deploy would still fail.
+  - (d) Use the workspace's default catalog — no setup step, but mixes this project with other objects (rejected in D-18).
+- **Decision:** (a). The catalog is outside the bundle, so `bundle destroy` cannot touch it.
+- **Factors:** Measured: the API fails, SQL works.
+- **Trade-offs accepted:** One manual, one-time step before the first deploy on a fresh workspace (documented in `docs/execution.md`). The catalog comment is set by SQL, not the bundle.
+- **Expected effect:** After the SQL step, `bundle deploy` creates 5 schemas and 1 Volume.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `scripts/create_catalog.sql`, `resources/uc.yml`, `tests/test_config.py::test_catalog_not_managed_by_bundle`, `tests/test_config.py::test_create_catalog_script_uses_config_name`; Phase 0 run (D-14); docs https://docs.databricks.com/aws/en/storage/default-storage
+- **Related:** D-18, D-14

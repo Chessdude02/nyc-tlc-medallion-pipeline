@@ -1,40 +1,35 @@
-# Unity Catalog objects (D-18). prevent_destroy stops `bundle destroy` from deleting data.
+# Unity Catalog schemas and Volume (D-18). prevent_destroy stops `bundle destroy` from deleting data.
+# The catalog itself is NOT created here: the catalogs API refuses on Free Edition (no metastore storage root).
+# Create it once with scripts/create_catalog.sql (D-23).
 resources:
-  catalogs:
-    nyc_taxi:
-      name: ${var.catalog}
-      comment: NYC TLC yellow taxi lakehouse + demand forecasting (portfolio project)
-      lifecycle:
-        prevent_destroy: true
-
   schemas:
     raw:
       name: raw
-      catalog_name: ${resources.catalogs.nyc_taxi.name}
+      catalog_name: ${var.catalog}
       comment: Raw files in Volume tlc (landing, replay, reference)
       lifecycle:
         prevent_destroy: true
     bronze:
       name: bronze
-      catalog_name: ${resources.catalogs.nyc_taxi.name}
+      catalog_name: ${var.catalog}
       comment: Raw rows + ingest metadata (Auto Loader)
       lifecycle:
         prevent_destroy: true
     silver:
       name: silver
-      catalog_name: ${resources.catalogs.nyc_taxi.name}
+      catalog_name: ${var.catalog}
       comment: Typed, cleaned, deduplicated trips + quarantine
       lifecycle:
         prevent_destroy: true
     gold:
       name: gold
-      catalog_name: ${resources.catalogs.nyc_taxi.name}
+      catalog_name: ${var.catalog}
       comment: Aggregates for analytics and ML
       lifecycle:
         prevent_destroy: true
     ml:
       name: ml
-      catalog_name: ${resources.catalogs.nyc_taxi.name}
+      catalog_name: ${var.catalog}
       comment: Features, predictions, registered models
       lifecycle:
         prevent_destroy: true
@@ -42,7 +37,7 @@ resources:
   volumes:
     tlc:
       name: tlc
-      catalog_name: ${resources.catalogs.nyc_taxi.name}
+      catalog_name: ${var.catalog}
       schema_name: ${resources.schemas.raw.name}
       volume_type: MANAGED
       comment: TLC Parquet files and zone lookup. Folders landing/yellow, replay/yellow, reference

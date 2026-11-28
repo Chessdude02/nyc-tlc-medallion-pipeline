@@ -22,12 +22,13 @@ Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
 
 | What | Command |
 |---|---|
+| **One-time, fresh workspace only:** create the catalog | open **SQL Editor** in the workspace, paste `scripts/create_catalog.sql`, Run (D-23) |
 | Check the bundle config | `databricks bundle validate` |
 | Show resolved resource names (no compute) | `databricks bundle summary` |
-| Create/update catalog, schemas, Volume, jobs | `databricks bundle deploy` |
+| Create/update schemas, Volume, jobs | `databricks bundle deploy` |
 | Run the Phase 1 smoke test | `databricks bundle run smoke_import` |
 
-`databricks bundle destroy` removes jobs but **cannot** remove the catalog, schemas or Volume (`prevent_destroy`, D-18).
+`databricks bundle destroy` removes jobs but **cannot** remove the schemas or Volume (`prevent_destroy`, D-18), and the catalog is not managed by the bundle at all (D-23).
 
 ### CI
 
@@ -42,7 +43,7 @@ Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
 ├── README.md                     # project summary (results added only from real runs)
 ├── databricks.yml                # main bundle: variables, profile, sync excludes, dev target (presets, D-22)
 ├── resources/
-│   ├── uc.yml                    # catalog, 5 schemas, Volume (D-18), all prevent_destroy
+│   ├── uc.yml                    # 5 schemas + Volume (D-18), prevent_destroy; catalog is NOT here (D-23)
 │   └── smoke_job.yml             # Phase 1 smoke test job (D-19)
 ├── src/
 │   ├── nyc_taxi/                 # importable package, pure Python, unit-tested (D-19)
@@ -55,6 +56,7 @@ Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
 │   └── jobs/
 │       └── smoke_import.py       # Phase 1 smoke test entry point
 ├── scripts/
+│   ├── create_catalog.sql        # one-time catalog creation, run in SQL editor (D-23)
 │   ├── gen_callgraph.py          # writes docs/callgraph.md (pyan3)
 │   ├── download_tlc.ps1          # (planned, Phase 2)
 │   └── upload_to_volume.ps1      # (planned, Phase 2)
@@ -85,8 +87,9 @@ flowchart LR
 
 ## Single-run walkthrough (Phase 1: smoke test)
 
+0. Once per workspace: `scripts/create_catalog.sql` in the SQL editor creates catalog `nyc_taxi` (D-23).
 1. `databricks bundle deploy` uploads the repo (minus `phase0/`, `docs/`, `tests/`, `reports/`) to
-   `${workspace.file_path}` and creates: catalog `nyc_taxi`; schemas `raw`, `bronze`, `silver`, `gold`, `ml`;
+   `${workspace.file_path}` and creates: schemas `raw`, `bronze`, `silver`, `gold`, `ml`;
    managed Volume `nyc_taxi.raw.tlc` (empty); job `smoke_import` (no schedule). No name prefixes (D-22).
 2. `databricks bundle run smoke_import` starts one serverless Python task (environment version 6):
    `src/jobs/smoke_import.py --src-root ${workspace.file_path}/src --catalog nyc_taxi`.
@@ -136,7 +139,8 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 |---|---|---|---|
 | CLI login expired | `bundle` commands fail with an auth error | nothing deployed | `databricks auth login --host https://<workspace>.cloud.databricks.com --profile nyc-free` |
 | Schema names renamed by development mode (**happened 2026-11-28, before deploy**) | `bundle summary` shows `dev_<user>_…` schema names | config and bundle disagree | do not deploy; `dev` target uses presets instead of `mode` (D-22); test `test_dev_target_does_not_rename_resources` guards it |
-| Catalog/schema/Volume creation refused | `bundle deploy` error | jobs may still deploy | send the error; fall back to a SQL setup script (D-18 option c) |
+| Catalog creation through the bundle (**happened 2026-11-28**) | `bundle deploy`: `400 INVALID_STATE: Metastore storage root URL does not exist`; schemas/Volume fail with "dependency failed" | job still deploys | catalog removed from the bundle; create it once with `scripts/create_catalog.sql` (D-23) |
+| Catalog `nyc_taxi` missing | `bundle deploy`: schema creation fails (catalog not found) | job still deploys | run `scripts/create_catalog.sql` in the SQL editor, deploy again |
 | `nyc_taxi` cannot be imported in the job | smoke job fails with `ModuleNotFoundError` | job run fails | check `--src-root` path in the run's parameters; D-19 option (b) as fallback |
 | Schema or Volume missing | smoke JSON shows `exists: false`; job fails | job run fails | re-run `bundle deploy`, check the error |
 | `bundle destroy` run by mistake | jobs removed | catalog, schemas, Volume and data stay (`prevent_destroy`) | `bundle deploy` again |
@@ -147,7 +151,7 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 
 | Setting | Default | Where set | Where read |
 |---|---|---|---|
-| bundle variable `catalog` | `nyc_taxi` | `databricks.yml` | `resources/uc.yml`, `resources/smoke_job.yml` |
+| bundle variable `catalog` | `nyc_taxi` | `databricks.yml` | `resources/uc.yml`, `resources/smoke_job.yml`; must match the name in `scripts/create_catalog.sql` (test checks) |
 | bundle variable `serverless_env_version` | `6` | `databricks.yml` | `resources/smoke_job.yml` |
 | `workspace.profile` | `nyc-free` | `databricks.yml` | Databricks CLI |
 | `targets.dev.presets.trigger_pause_status` | `PAUSED` | `databricks.yml` | applied by the CLI to all schedules/triggers at deploy (D-22) |
@@ -238,22 +242,25 @@ D-06 to D-17 set to Decided per owner approval.
 **Commit:** see `git log` for the commit that adds this section.
 
 **Key numbers (real runs):**
-- Local check in the build container, Python 3.13 (not the CI runner): `ruff check .` passed; `pytest -q` 13 passed in 0.09 s (14 after the D-22 test); call graph up to date (7 functions/classes, 5 edges).
+- Local check in the build container, Python 3.13 (not the CI runner): `ruff check .` passed; `pytest -q` 13 passed in 0.09 s (16 after the D-22 and D-23 tests); call graph up to date (7 functions/classes, 5 edges).
 - CI on GitHub (Python 3.12), run 46197746907 on commit `c4b294a`: install, lint, unit tests and call-graph check all succeeded (job ≈ 9 s, 22:39:32–22:39:41 UTC).
 - `bundle validate` / `summary` / `deploy` / smoke run on Databricks: not measured yet.
 
 **Problems and fixes:**
 - Ruff linted the Phase 0 notebook (undefined `spark`/`dbutils` are notebook globals). Excluded `phase0/` from ruff (D-20).
 - Docs did not say whether development mode renames UC schemas. Owner's `bundle summary` showed it does (`dev_vt5285_raw`, …). Not deployed. Replaced `mode: development` with presets (D-22) and added a test.
+- First real `bundle deploy`: catalog creation refused by the catalogs API (`400 INVALID_STATE`, no metastore storage root); schemas and Volume not created; job `smoke_import` created. Moved catalog creation to `scripts/create_catalog.sql` (D-23), which uses the SQL path that worked in Phase 0.
 - Owner first ran `validate`/`deploy` inside `phase0/feasibility_bundle/`, which re-created the Phase 0 job; removed again with `bundle destroy`.
 
-**Open items:** owner approval of D-18 to D-22; bundle summary re-check, deploy + smoke run.
+**Open items:** owner approval of D-18 to D-23; create catalog, deploy + smoke run.
 
 **Next actions**
 - [x] Owner: first `bundle summary` — showed `dev_vt5285_` schema prefix; fixed (D-22)
-- [ ] Owner: `databricks bundle summary` again — schemas must be plain names
+- [x] Owner: `databricks bundle summary` again — plain names `raw`, `bronze`, `silver`, `gold`, `ml`; job `smoke_import` (D-22 works)
+- [x] Owner: first `bundle deploy` — catalog refused by API (D-23)
+- [ ] Owner: run `scripts/create_catalog.sql` in the SQL editor
 - [ ] Owner: `databricks bundle deploy`, `databricks bundle run smoke_import` — send output
 - [x] D-21 measured (first CI run green)
 - [ ] Fill measured effect of D-18, D-19
-- [ ] Owner: approve or change D-18 to D-22
+- [ ] Owner: approve or change D-18 to D-23
 - [ ] Phase 2 after "go"

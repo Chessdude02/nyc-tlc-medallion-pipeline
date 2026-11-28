@@ -68,9 +68,24 @@ def test_bundle_schemas_and_volume_match_config():
     assert uc["schemas"]["raw"]["name"] == config.SCHEMA_RAW
 
 
+def test_catalog_not_managed_by_bundle():
+    # D-23: the catalogs API fails on Free Edition; the catalog is created once with SQL.
+    uc = load_yaml("resources/uc.yml")["resources"]
+    assert "catalogs" not in uc
+    for key, schema in uc["schemas"].items():
+        assert schema["catalog_name"] == "${var.catalog}", key
+    assert uc["volumes"]["tlc"]["catalog_name"] == "${var.catalog}"
+
+
+def test_create_catalog_script_uses_config_name():
+    sql = (ROOT / "scripts" / "create_catalog.sql").read_text(encoding="utf-8")
+    assert f"CREATE CATALOG IF NOT EXISTS {config.DEFAULT_CATALOG}" in sql
+    assert "MANAGED LOCATION" not in sql  # default storage, as measured in Phase 0
+
+
 def test_uc_objects_cannot_be_destroyed_by_bundle():
     uc = load_yaml("resources/uc.yml")["resources"]
-    for kind in ("catalogs", "schemas", "volumes"):
+    for kind in ("schemas", "volumes"):
         for key, res in uc[kind].items():
             assert res.get("lifecycle", {}).get("prevent_destroy") is True, f"{kind}.{key}"
 
