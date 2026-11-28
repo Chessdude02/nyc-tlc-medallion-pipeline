@@ -1,0 +1,30 @@
+# Secrets - never commit
+.env
+.env.*
+*.pem
+*.key
+*credentials*
+*.secret
+azure_*.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Spark / Delta local output
+data/
+lake/
+spark-warehouse/
+checkpoints/
+metastore_db/
+derby.log
+*.crc
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
