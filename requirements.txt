@@ -1,0 +1,9 @@
+# Pinned versions used for every logged run. Spark 4.0.x pairs with Delta 4.0.x.
+pyspark==4.0.1
+delta-spark==4.0.0
+pyarrow==26.0.1
+requests>=2.32
+# dev
+pytest==9.2.0
+ruff==0.17.6
+pyan3==2.9.0

@@ -1,0 +1,1 @@
+run_id,timestamp,phase,job_or_query,rows_in,rows_out,cluster_config,node_type,workers,total_vcpus,shuffle_partitions,optimization_variant,runtime_seconds,cost_usd,cost_source,notes
