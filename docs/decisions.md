@@ -197,7 +197,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Keeps Phase 1 naming open; leaves nothing behind.
 - **Trade-offs accepted:** Dropped data stays in a 7-day recovery window (docs); harmless at this size.
 - **Expected effect:** Workspace left clean.
-- **Actual measured effect:** (filled 2026-11-28) `CREATE CATALOG` with no location succeeded on Free Edition. Drop by cleanup not yet confirmed.
+- **Actual measured effect:** (filled 2026-11-28) `CREATE CATALOG` with no location succeeded on Free Edition. The notebook's cleanup dropped it: `databricks catalogs get nyc_taxi_phase0_check` → "Catalog 'nyc_taxi_phase0_check' does not exist." (owner run 2026-11-28).
 - **Evidence:** https://docs.databricks.com/aws/en/storage/default-storage — (added 2026-11-28) Phase 0 job run 2026-11-28
 - **Related:** D-13
 

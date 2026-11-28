@@ -81,7 +81,7 @@ how-to guides: Phase 1 onward.
 
 **Ingestion path:** local download + CLI upload to a Volume. Measured: the workspace cannot resolve the TLC host, so direct download is not possible (D-06, D-17).
 
-**Not yet confirmed:** that the notebook's cleanup dropped `nyc_taxi_phase0_check` (check Catalog Explorer).
+**Cleanup confirmed:** `databricks catalogs get nyc_taxi_phase0_check -p nyc-free` → `Catalog 'nyc_taxi_phase0_check' does not exist.`
 
 **Docs findings that affect later phases** (from docs, not measured):
 - Serverless sessions default to UTC and ANSI mode. TLC timestamps are local New York time with no zone, so Phase 3 must decide
@@ -99,12 +99,13 @@ how-to guides: Phase 1 onward.
   Fixed by adding the docs hosts to the session environment (approved by owner).
 - The session first opened the wrong repo (toxic-comment classifier). Switched to this repo; nothing was written to the other one.
 
-**Open items:** confirm throwaway catalog was dropped; `bundle destroy`; owner approval of D-06 to D-17.
+**Open items:** `bundle destroy`; owner approval of D-06 to D-17.
 
 **Next actions**
 - [x] Owner: Steps 1–4 in `docs/phase0_setup.md` (2026-11-28)
 - [x] Fill the feasibility table and measured effect of D-06, D-12, D-13, D-14, D-15
 - [x] Owner: Step 5 (ML env LightGBM check); D-16 filled
-- [ ] Owner: confirm catalog `nyc_taxi_phase0_check` is gone, then `databricks bundle destroy`
+- [x] Owner: catalog `nyc_taxi_phase0_check` confirmed dropped
+- [ ] Owner: `databricks bundle destroy`
 - [ ] Owner: approve or change D-06 to D-17
 - [ ] Phase 1 after "go"
