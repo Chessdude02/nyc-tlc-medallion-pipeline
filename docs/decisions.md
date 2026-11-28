@@ -171,7 +171,7 @@ for approval. Old entries are never deleted; replaced ones are marked `Supersede
   - Pretend to be a browser (fake User-Agent): rejected. It deliberately gets around the site's bot blocking.
   - Guess URLs from the pattern and probe the CDN: not chosen. It proves a file exists, not that TLC lists it.
   - Third-party mirrors of the data: rejected. They break D-01 (official files only).
-- **Decision:** The owner saves the TLC page from a browser (`docs/data/tlc_page_snapshot_2026-11-28.html`) and the inventory reads links from it. Footers are read with 2 range requests per file. Full downloads use curl with its own honest User-Agent, one file at a time, a 5 s pause between files, one retry after 60 s, and a byte-size check against the inventory.
+- **Decision:** The owner saves the TLC page from a browser and the inventory reads links from it. The extracted links plus the page's sha256 are committed (`docs/data/tlc_page_links_2026-11-28.txt`); the HTML is not, because it embeds the site's public monitoring key. Footers are read with 2 range requests per file. Full downloads use curl with its own honest User-Agent, one file at a time, a 5 s pause between files, one retry after 60 s, and a byte-size check against the inventory.
 - **Factors:** Official source, a dated record of what TLC listed, and no attempt to get around bot protection.
 - **Trade-offs accepted:** The page snapshot must be refreshed by hand to pick up new months. Downloads are slower. The CDN may still throttle bulk downloads from Azure (to be tested at Rung 2).
 - **Expected effect:** Repeatable, honest data access at Rung 1-2 sizes.

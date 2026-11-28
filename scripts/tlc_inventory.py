@@ -8,7 +8,7 @@ Steps:
    docs/data/tlc_schemas.csv (one row per file x column) for drift analysis.
 
 Usage:
-  python scripts/tlc_inventory.py --page-file docs/data/tlc_page_snapshot_2026-11-28.html \
+  python scripts/tlc_inventory.py --page-file docs/data/tlc_page_links_2026-11-28.txt \
       --datasets yellow fhvhv green fhv --from-year 2015
 """
 
@@ -64,8 +64,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=2)  # gentle on the CDN (D-11)
     ap.add_argument(
         "--page-file",
-        help="Saved copy of the TLC page (HTML). nyc.gov returns 403 to scripted "
-        "clients, so the page is saved from a browser and the links are read from it.",
+        help="Saved copy of the TLC page (HTML), or a text file of its links. nyc.gov "
+        "returns 403 to scripted clients, so the page is saved from a browser.",
     )
     args = ap.parse_args()
 

@@ -1,15 +1,17 @@
 # Phase 0: Data feasibility
 
 ## What we did
-- Took the list of trip files from the official TLC page (saved from a browser on 2026-11-28:
-  `docs/data/tlc_page_snapshot_2026-11-28.html`; 603 parquet links, all on
-  `d37ci6vzurychx.cloudfront.net`).
+- Took the list of trip files from the official TLC page, saved from a browser on 2026-11-28
+  (nyc.gov blocks scripts). The 603 parquet links, all on `d37ci6vzurychx.cloudfront.net`,
+  are in `docs/data/tlc_page_links_2026-11-28.txt` with the saved page's sha256. The HTML
+  itself is not committed because it embeds the site's public monitoring key.
 - For the 514 files from 2015 onward, read **only the parquet footer** (2 small HTTP range
   requests per file; no full download) to get exact row counts and column types.
 - Downloaded a 6-file local sample and checked it with local Spark.
 
 All numbers below come from `docs/data/tlc_inventory.csv` (one row per file), produced by
-`python scripts/tlc_inventory.py --page-file docs/data/tlc_page_snapshot_2026-11-28.html`.
+`python scripts/tlc_inventory.py --page-file data/tlc_page_snapshot_2026-11-28.html` (the same
+514 files come out of `docs/data/tlc_page_links_2026-11-28.txt`).
 514 files read, 0 failures (`docs/data/tlc_inventory_failures.csv` is empty).
 
 ## 1. Rows and size by dataset and year (footer counts, exact)

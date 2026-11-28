@@ -14,7 +14,7 @@ All commands run from the repo root with the venv active.
 | Run tests | `python -m pytest -q` | n/a | built |
 | Lint | `ruff check src scripts tests` | n/a | built |
 | Regenerate call graph | `python scripts/gen_callgraph.py` | n/a | built |
-| TLC inventory (footer row counts + schemas) | `python scripts/tlc_inventory.py --page-file docs/data/tlc_page_snapshot_2026-11-28.html --datasets yellow green fhv fhvhv --from-year 2015` | n/a | built, run 2026-11-28 |
+| TLC inventory (footer row counts + schemas) | `python scripts/tlc_inventory.py --page-file docs/data/tlc_page_links_2026-11-28.txt --datasets yellow green fhv fhvhv --from-year 2015` | n/a | built, run 2026-11-28 |
 | Schema drift summary | `python scripts/schema_drift.py` | n/a | built, run 2026-11-28 |
 | Download Rung 1 sample (or named files) | `python scripts/download_sample.py` or `python scripts/download_sample.py yellow:2024-01` | not built yet | built, run 2026-11-28 |
 | Spark count check + drift probe on sample | `python scripts/phase0_sample_check.py [--skip-timing]` | n/a | built, run 2026-11-28 |
@@ -46,12 +46,12 @@ sql/                  # empty, Spark SQL for gold (Phase 4) and benchmarks (Phas
 infra/                # empty, Azure scripts + teardown (Phase 1)
 tests/                # pytest, local Spark
 benchmarks/results.csv  # append-only run log
-data/raw/             # downloaded parquet (git-ignored)
+data/                 # git-ignored: raw/ parquet downloads, saved TLC page HTML
 docs/
   decisions.md        # decision log
   execution.md        # this file
   callgraph/          # auto-generated call graph
-  data/               # Phase 0 evidence: page snapshot, inventory, schemas, drift, probe
+  data/               # Phase 0 evidence: page links, inventory, schemas, drift, probe
   00_environment.md   # local dev environment
   00_data_feasibility.md  # rows, sizes, drift, scope, storage estimate
 ```
@@ -62,7 +62,7 @@ Only Phase 0 tooling exists. The pipeline itself (bronze -> silver -> gold) is n
 
 ```mermaid
 flowchart LR
-    PAGE[TLC page saved from browser<br/>docs/data/tlc_page_snapshot_*.html] -->|parse_parquet_links| LIST[514 parquet URLs since 2015]
+    PAGE[TLC page saved from browser<br/>links: docs/data/tlc_page_links_*.txt] -->|parse_parquet_links| LIST[514 parquet URLs since 2015]
     LIST -->|HEAD + 2 range requests per file| FOOT[parquet footers]
     FOOT --> INV[docs/data/tlc_inventory.csv<br/>docs/data/tlc_schemas.csv]
     INV -->|schema_drift.py| DRIFT[schema_drift_columns.csv<br/>schema_drift_periods.csv]
@@ -123,7 +123,8 @@ Phase 0 data files (built):
 
 | File | Made by | One row per |
 |------|---------|-------------|
-| `docs/data/tlc_page_snapshot_2026-11-28.html` | owner, browser "Save page as" | - |
+| `docs/data/tlc_page_links_2026-11-28.txt` | `parse_parquet_links` on the owner's browser-saved page | link (603); header has the saved page's size + sha256 |
+| `data/tlc_page_snapshot_2026-11-28.html` (git-ignored) | owner, browser "Save page as" | - (kept out of git: embeds the site's public monitoring key) |
 | `docs/data/tlc_inventory.csv` | tlc_inventory.py | file (dataset, year_month, url, size, rows, row groups, columns) |
 | `docs/data/tlc_schemas.csv` | tlc_inventory.py | file x column (position, name, arrow type) |
 | `docs/data/tlc_inventory_failures.csv` | tlc_inventory.py | failed file (empty on 2026-11-28) |
@@ -215,6 +216,13 @@ a new TLC dataset name must be added to `_LINK_RE` in `src/common/tlc_catalog.py
   - Intermittent CDN 403s after ~1,500 fast inventory requests: downloads now sequential with
     pauses; inventory default lowered to 2 parallel workers.
   - First drift probe recorded only a useless error line; `_cause` now extracts the real JVM error.
+  - Secret scan flagged the saved TLC page: it embeds nyc.gov's own public Akamai mPulse
+    monitoring key (same for every visitor, not the owner's). The HTML is kept out of git;
+    the 603 extracted links plus the page's sha256 are committed instead.
+  - Mistake: the inventory was re-run needlessly from the links file while the CDN was still
+    throttling; 74 of 514 footer reads failed (`expected 206`, recorded in the failures CSV,
+    not skipped) and the run overwrote the good CSVs. The good CSVs were restored from the git
+    index and re-verified (514 files, 3,385,396,923 rows; drift files byte-identical).
 - **Open items:** Azure feasibility (Phase 1); decisions D-05..D-11 need owner approval.
 - **Next actions:**
   - [ ] Owner reviews Phase 0 and approves/rejects D-05..D-11
