@@ -293,6 +293,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Keeps `docs/callgraph.md` honest automatically; matches serverless Python version.
 - **Trade-offs accepted:** Bundle config errors are only caught by `bundle validate` on the owner's machine.
 - **Expected effect:** Every push shows a green or red check.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `.github/workflows/ci.yml`; local run 2026-11-28 (Python 3.13): ruff passed, 13 tests passed, call graph up to date
+- **Actual measured effect:** (filled 2026-11-28) First run green on GitHub Actions, Python 3.12: install, ruff, 13 tests, call-graph check; job ≈ 9 s.
+- **Evidence:** `.github/workflows/ci.yml`; local run 2026-11-28 (Python 3.13): ruff passed, 13 tests passed, call graph up to date — (added 2026-11-28) https://github.com/Chessdude02/nyc-tlc-medallion-pipeline/actions/runs/46197746907
 - **Related:** D-12, D-19

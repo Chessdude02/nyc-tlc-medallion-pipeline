@@ -237,18 +237,19 @@ D-06 to D-17 set to Decided per owner approval.
 
 **Key numbers (real runs):**
 - Local check in the build container, Python 3.13 (not the CI runner): `ruff check .` passed; `pytest -q` 13 passed in 0.09 s; call graph up to date (7 functions/classes, 5 edges).
-- CI on GitHub (Python 3.12): not measured yet.
+- CI on GitHub (Python 3.12), run 46197746907 on commit `c4b294a`: install, lint, unit tests and call-graph check all succeeded (job ≈ 9 s, 22:39:32–22:39:41 UTC).
 - `bundle validate` / `summary` / `deploy` / smoke run on Databricks: not measured yet.
 
 **Problems and fixes:**
 - Ruff linted the Phase 0 notebook (undefined `spark`/`dbutils` are notebook globals). Excluded `phase0/` from ruff (D-20).
 - Docs do not say whether development mode renames UC schemas. Added a `bundle summary` check before deploy.
 
-**Open items:** owner approval of D-18 to D-21; bundle deploy + smoke run; first CI result.
+**Open items:** owner approval of D-18 to D-21; bundle deploy + smoke run.
 
 **Next actions**
 - [ ] Owner: `databricks bundle validate`, `databricks bundle summary` — send output (check schema names before deploying)
 - [ ] Owner: `databricks bundle deploy`, `databricks bundle run smoke_import` — send output
-- [ ] Fill measured effect of D-18, D-19, D-21
+- [x] D-21 measured (first CI run green)
+- [ ] Fill measured effect of D-18, D-19
 - [ ] Owner: approve or change D-18 to D-21
 - [ ] Phase 2 after "go"
