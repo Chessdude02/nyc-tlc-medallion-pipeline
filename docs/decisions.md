@@ -22,7 +22,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-13 | 2026-11-28 | Proposed | Phase 0 test = a throwaway bundle that runs the feasibility notebook as a serverless job | D-06, D-12, D-14 |
 | D-14 | 2026-11-28 | Proposed | Phase 0 uses a throwaway catalog that the notebook drops; final names wait for Phase 1 | D-13 |
 | D-15 | 2026-11-28 | Proposed | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
-| D-16 | 2026-11-28 | Proposed | Train and score on the serverless ML base environment (has LightGBM), pending check | D-04 |
+| D-16 | 2026-11-28 | Proposed | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
 | D-17 | 2026-11-28 | Proposed | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
 
 ---
@@ -221,7 +221,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Fewer moving parts. (added 2026-11-28) Phase 0 showed PyPI is reachable from the workspace (HTTP 200), so option (b) is a working fallback; LightGBM is not in Standard (confirmed).
 - **Trade-offs accepted:** ML environment may start slower (not measured).
 - **Expected effect:** `import lightgbm` works with no install.
-- **Actual measured effect:** not measured yet
+- **Actual measured effect:** (filled 2026-11-28) On the ML base environment `import lightgbm` works (4.6.0) with no install; `mlflow` 3.12.0. On Standard it fails. ML environment is selectable on Free Edition.
 - **Evidence:** https://docs.databricks.com/aws/en/release-notes/serverless/environment-version/six ; pending Step 6 output
 - **Related:** D-04
 

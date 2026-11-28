@@ -77,7 +77,7 @@ how-to guides: Phase 1 onward.
 | Write + read file in Volume | PASS | POSIX write/read of `/Volumes/nyc_taxi_phase0_check/check/landing/hello.txt`; `dbutils.fs.ls` listed it |
 | Download to Volume, read with Spark | SKIP | TLC host blocked |
 | `import lightgbm` on Standard env | FAIL (expected) | `ModuleNotFoundError`. `import mlflow` PASS, version 3.12.0 |
-| `import lightgbm` on ML env | not measured | pending owner Step 5 |
+| `import lightgbm` on ML env | PASS | ML base environment selected in the notebook Environment pane; `lightgbm` 4.6.0, `mlflow` 3.12.0 (owner run 2026-11-28) |
 
 **Ingestion path:** local download + CLI upload to a Volume. Measured: the workspace cannot resolve the TLC host, so direct download is not possible (D-06, D-17).
 
@@ -99,12 +99,12 @@ how-to guides: Phase 1 onward.
   Fixed by adding the docs hosts to the session environment (approved by owner).
 - The session first opened the wrong repo (toxic-comment classifier). Switched to this repo; nothing was written to the other one.
 
-**Open items:** Step 5 (LightGBM on ML env); confirm throwaway catalog was dropped; `bundle destroy`; owner approval of D-06 to D-17.
+**Open items:** confirm throwaway catalog was dropped; `bundle destroy`; owner approval of D-06 to D-17.
 
 **Next actions**
 - [x] Owner: Steps 1–4 in `docs/phase0_setup.md` (2026-11-28)
 - [x] Fill the feasibility table and measured effect of D-06, D-12, D-13, D-14, D-15
-- [ ] Owner: Step 5 (ML env LightGBM check), then fill D-16
+- [x] Owner: Step 5 (ML env LightGBM check); D-16 filled
 - [ ] Owner: confirm catalog `nyc_taxi_phase0_check` is gone, then `databricks bundle destroy`
 - [ ] Owner: approve or change D-06 to D-17
 - [ ] Phase 1 after "go"
