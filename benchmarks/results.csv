@@ -1,1 +1,7 @@
 run_id,timestamp,phase,job_or_query,rows_in,rows_out,cluster_config,node_type,workers,total_vcpus,shuffle_partitions,optimization_variant,runtime_seconds,cost_usd,cost_source,notes
+a28995f336b9,2026-11-28T20:49:17+00:00,p0,count_raw_sample_per_file,38271350,38271350,local,local,0,4,8,baseline,1.252,0.0,local_free,"repeat 1/3; 6 raw parquet files, Rung 1 sample; sanity check"
+a2ceb33dd9b9,2026-11-28T20:49:18+00:00,p0,count_raw_sample_per_file,38271350,38271350,local,local,0,4,8,baseline,1.116,0.0,local_free,"repeat 2/3; 6 raw parquet files, Rung 1 sample; sanity check"
+14dc40e003f3,2026-11-28T20:49:19+00:00,p0,count_raw_sample_per_file,38271350,38271350,local,local,0,4,8,baseline,0.987,0.0,local_free,"repeat 3/3; 6 raw parquet files, Rung 1 sample; sanity check"
+1fd6d00c4a11,2026-11-28T20:50:05+00:00,p0,count_raw_sample_per_file,38271350,38271350,local,local,0,4,8,baseline,1.222,0.0,local_free,"repeat 1/3; 6 raw parquet files, Rung 1 sample; sanity check"
+8a143dcdf07e,2026-11-28T20:50:06+00:00,p0,count_raw_sample_per_file,38271350,38271350,local,local,0,4,8,baseline,1.03,0.0,local_free,"repeat 2/3; 6 raw parquet files, Rung 1 sample; sanity check"
+3aa4121d7ec8,2026-11-28T20:50:07+00:00,p0,count_raw_sample_per_file,38271350,38271350,local,local,0,4,8,baseline,0.934,0.0,local_free,"repeat 3/3; 6 raw parquet files, Rung 1 sample; sanity check"

@@ -16,8 +16,8 @@ __pycache__/
 *.egg-info/
 
 # Spark / Delta local output
-data/
-lake/
+/data/
+/lake/
 spark-warehouse/
 checkpoints/
 metastore_db/

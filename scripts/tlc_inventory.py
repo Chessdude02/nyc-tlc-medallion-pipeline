@@ -8,7 +8,8 @@ Steps:
    docs/data/tlc_schemas.csv (one row per file x column) for drift analysis.
 
 Usage:
-  python scripts/tlc_inventory.py --datasets yellow fhvhv green fhv --from-year 2015
+  python scripts/tlc_inventory.py --page-file docs/data/tlc_page_snapshot_2026-11-28.html \
+      --datasets yellow fhvhv green fhv --from-year 2015
 """
 
 from __future__ import annotations
@@ -60,17 +61,26 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--datasets", nargs="+", default=["yellow", "green", "fhv", "fhvhv"])
     ap.add_argument("--from-year", type=int, default=2015)
-    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--workers", type=int, default=2)  # gentle on the CDN (D-11)
+    ap.add_argument(
+        "--page-file",
+        help="Saved copy of the TLC page (HTML). nyc.gov returns 403 to scripted "
+        "clients, so the page is saved from a browser and the links are read from it.",
+    )
     args = ap.parse_args()
 
     session = requests.Session()
-    page = session.get(TLC_PAGE_URL, timeout=60)
-    page.raise_for_status()
+    if args.page_file:
+        html, source = Path(args.page_file).read_text(encoding="utf-8"), args.page_file
+    else:
+        page = session.get(TLC_PAGE_URL, timeout=60)
+        page.raise_for_status()
+        html, source = page.text, TLC_PAGE_URL
     files = [
-        f for f in parse_parquet_links(page.text)
+        f for f in parse_parquet_links(html)
         if f.dataset in args.datasets and f.year >= args.from_year
     ]
-    print(f"{len(files)} files in scope from {TLC_PAGE_URL}")
+    print(f"{len(files)} files in scope from {source}")
 
     rows, schema_rows, failures = [], [], []
     with ThreadPoolExecutor(max_workers=args.workers) as pool:

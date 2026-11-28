@@ -1,6 +1,6 @@
 """Generate the function call graph for docs/execution.md.
 
-Runs pyan3 (static analysis, no code is executed) over src/ and writes:
+Runs pyan3 (static analysis, no code is executed) over src/ and scripts/ and writes:
 - docs/callgraph/callgraph.dot : raw pyan3 output (open with Graphviz if installed)
 - docs/callgraph/callgraph.md  : Mermaid version of function-to-function calls,
                                  which GitHub renders without Graphviz
@@ -21,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "docs" / "callgraph"
+SCAN_DIRS = ("src", "scripts")  # tests/ are left out on purpose
 
 _NODE_RE = re.compile(
     r'^\s*"(?P<id>[^"]+)"\s*\[label="(?P<label>[^"]*)".*?tooltip="(?P<tip>[^"]*)"'
@@ -71,7 +72,9 @@ def dot_to_mermaid(dot: str) -> tuple[str, int, int]:
 
 
 def main() -> None:
-    files = sorted(p for p in (ROOT / "src").rglob("*.py") if p.stat().st_size > 0)
+    files = sorted(
+        p for folder in SCAN_DIRS for p in (ROOT / folder).rglob("*.py") if p.stat().st_size > 0
+    )
     dot = run_pyan(files)
     mermaid, n_nodes, n_edges = dot_to_mermaid(dot)
 
