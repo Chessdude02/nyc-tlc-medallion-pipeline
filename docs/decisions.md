@@ -12,7 +12,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-03 | 2026-11-28 | Decided | Lakeflow pipeline, Delta tables in Unity Catalog | D-11 |
 | D-04 | 2026-11-28 | Decided | MLflow tracking + Unity Catalog model registry | D-11, D-16 |
 | D-05 | 2026-11-28 | Decided | Start with ~3 months of data; report only rows actually processed | D-01 |
-| D-06 | 2026-11-28 | Proposed | Ingestion path: local download + CLI upload to a Volume (pending Phase 0 internet check) | D-13 |
+| D-06 | 2026-11-28 | Proposed | Ingestion path: local download + CLI upload to a Volume (Phase 0: direct download blocked) | D-13, D-17 |
 | D-07 | 2026-11-28 | Proposed | ML target: hourly pickup demand per zone | D-09 |
 | D-08 | 2026-11-28 | Proposed | Monthly replay of held-back months | D-09 |
 | D-09 | 2026-11-28 | Proposed | Promotion gate: beat champion on WAPE without regressing busy zones | D-07, D-08 |
@@ -22,7 +22,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-13 | 2026-11-28 | Proposed | Phase 0 test = a throwaway bundle that runs the feasibility notebook as a serverless job | D-06, D-12, D-14 |
 | D-14 | 2026-11-28 | Proposed | Phase 0 uses a throwaway catalog that the notebook drops; final names wait for Phase 1 | D-13 |
 | D-15 | 2026-11-28 | Proposed | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
-| D-16 | 2026-11-28 | Proposed | Train and score on the serverless ML base environment (has LightGBM), pending check | D-04 |
+| D-16 | 2026-11-28 | Proposed | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
+| D-17 | 2026-11-28 | Proposed | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
 
 ---
 
@@ -94,8 +95,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Unknown network rules.
 - **Trade-offs accepted:** Manual step if (b) fails.
 - **Expected effect:** Ingestion works either way.
-- **Actual measured effect:** not measured yet
-- **Evidence:** pending Phase 0 notebook output (checks "reach … tlc" and "download to Volume, then read with Spark")
+- **Actual measured effect:** (filled 2026-11-28) Direct download is not possible: the workspace cannot resolve `d37ci6vzurychx.cloudfront.net` (DNS failure). Local download + CLI upload is the only path. See D-17.
+- **Evidence:** pending Phase 0 notebook output (checks "reach … tlc" and "download to Volume, then read with Spark") — (added 2026-11-28) Phase 0 job run 2026-11-28, check "reach …cloudfront…" FAIL; `docs/execution.md` Phase 0 table
 - **Related:** D-13
 
 ## D-07: ML target is hourly pickup demand per zone
@@ -172,8 +173,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Docs recommendation; no secret on disk.
 - **Trade-offs accepted:** Re-login now and then. GitHub Actions cannot use this; CI will only lint and unit test, not deploy (revisit if CI deploy is wanted).
 - **Expected effect:** Auth works with no stored secret.
-- **Actual measured effect:** not measured yet
-- **Evidence:** https://docs.databricks.com/aws/en/dev-tools/cli/authentication ; pending your Step 3 result
+- **Actual measured effect:** (filled 2026-11-28) Browser login works on Free Edition with CLI 1.28.0 once `--host` is the bare workspace URL. No token needed.
+- **Evidence:** https://docs.databricks.com/aws/en/dev-tools/cli/authentication ; pending your Step 3 result — (added 2026-11-28) owner report 2026-11-28 (`current-user me` succeeded)
 - **Related:** D-13
 
 ## D-13: Phase 0 test is a throwaway bundle running a serverless job
@@ -184,8 +185,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Most proof for the least quota.
 - **Trade-offs accepted:** The folder is throwaway; delete or archive it in Phase 1 (new entry).
 - **Expected effect:** One `bundle run` answers all Phase 0 questions.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `phase0/feasibility_bundle/databricks.yml`, `phase0/feasibility_bundle/src/phase0_feasibility.ipynb`; pending run output
+- **Actual measured effect:** (filled 2026-11-28) Worked as planned: one deploy + run answered the bundle, serverless, network and Unity Catalog questions in ≈50 s wall clock.
+- **Evidence:** `phase0/feasibility_bundle/databricks.yml`, `phase0/feasibility_bundle/src/phase0_feasibility.ipynb`; pending run output — (added 2026-11-28) job `[dev vt5285] phase0_feasibility`, TERMINATED SUCCESS 2026-11-28 16:26:42 local
 - **Related:** D-06, D-12, D-14
 
 ## D-14: Throwaway catalog for Phase 0
@@ -196,8 +197,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Keeps Phase 1 naming open; leaves nothing behind.
 - **Trade-offs accepted:** Dropped data stays in a 7-day recovery window (docs); harmless at this size.
 - **Expected effect:** Workspace left clean.
-- **Actual measured effect:** not measured yet
-- **Evidence:** https://docs.databricks.com/aws/en/storage/default-storage
+- **Actual measured effect:** (filled 2026-11-28) `CREATE CATALOG` with no location succeeded on Free Edition. The notebook's cleanup dropped it: `databricks catalogs get nyc_taxi_phase0_check` → "Catalog 'nyc_taxi_phase0_check' does not exist." (owner run 2026-11-28).
+- **Evidence:** https://docs.databricks.com/aws/en/storage/default-storage — (added 2026-11-28) Phase 0 job run 2026-11-28
 - **Related:** D-13
 
 ## D-15: Require Databricks CLI 1.20.0 or newer
@@ -208,8 +209,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** New repo, no old state.
 - **Trade-offs accepted:** None known.
 - **Expected effect:** No engine migration issues.
-- **Actual measured effect:** not measured yet
-- **Evidence:** https://docs.databricks.com/aws/en/release-notes/dev-tools/bundles ; pending your `databricks version` output
+- **Actual measured effect:** (filled 2026-11-28) Installed version is 1.28.0.
+- **Evidence:** https://docs.databricks.com/aws/en/release-notes/dev-tools/bundles ; pending your `databricks version` output — (added 2026-11-28) owner `databricks version` output 2026-11-28
 - **Related:** D-12, D-13
 
 ## D-16: Train and score on the serverless ML base environment (pending check)
@@ -217,9 +218,21 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** Phase 4 needs LightGBM. Serverless environment version 6 lists `lightgbm 4.6.0` in the **ML** base environment, not in Standard. Installing from PyPI depends on Free Edition's unpublished trusted-domain list.
 - **Options considered:** (a) ML base environment — chosen if selectable on Free Edition; no install step. (b) `%pip install lightgbm` on Standard — depends on PyPI being reachable and reinstalls every session. (c) scikit-learn `HistGradientBoostingRegressor` — in Standard (scikit-learn 1.7.2), no install, slightly weaker tooling; fallback if (a) and (b) fail.
 - **Decision:** (a), confirmed by Phase 0 Step 6.
-- **Factors:** Fewer moving parts.
+- **Factors:** Fewer moving parts. (added 2026-11-28) Phase 0 showed PyPI is reachable from the workspace (HTTP 200), so option (b) is a working fallback; LightGBM is not in Standard (confirmed).
 - **Trade-offs accepted:** ML environment may start slower (not measured).
 - **Expected effect:** `import lightgbm` works with no install.
-- **Actual measured effect:** not measured yet
+- **Actual measured effect:** (filled 2026-11-28) On the ML base environment `import lightgbm` works (4.6.0) with no install; `mlflow` 3.12.0. On Standard it fails. ML environment is selectable on Free Edition.
 - **Evidence:** https://docs.databricks.com/aws/en/release-notes/serverless/environment-version/six ; pending Step 6 output
 - **Related:** D-04
+
+## D-17: Land data by local download + upload; replay moves files inside the Volume
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** Phase 0 measured that the workspace cannot resolve the TLC download host (DNS failure), so no notebook or job can download TLC files. The replay job (D-08, Phase 5) was meant to "land the next month" on its own.
+- **Options considered:** (a) Download all months locally once, upload them to the Volume: history months to a landing folder, held-back months to a separate replay folder that Auto Loader does not read. Job task 1 copies one month from replay to landing — chosen. (b) Upload one month by hand before each job run — the job is no longer automatic, which weakens the retraining story. (c) Find another public mirror on the trusted list — unknown list, unreliable, and data provenance gets murky.
+- **Decision:** (a). Same files, same row counts; only the "arrival" is simulated, which the README already has to say (D-08).
+- **Factors:** Measured network block; keeps the job fully automatic.
+- **Trade-offs accepted:** One-time local download and upload (size not measured yet; Phase 2 records it). Volume storage holds all months from the start.
+- **Expected effect:** Each job run lands exactly one new month with no manual step.
+- **Actual measured effect:** not measured yet
+- **Evidence:** Phase 0 job run 2026-11-28, `docs/execution.md` Phase 0 table
+- **Related:** D-06, D-08
