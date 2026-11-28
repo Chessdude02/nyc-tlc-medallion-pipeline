@@ -1,0 +1,30 @@
+# Throwaway bundle for the Phase 0 feasibility gate only.
+# It proves three things in one run: (1) a bundle deploys from the CLI to Free Edition,
+# (2) a job runs on serverless compute (no cluster defined), (3) the checks in the notebook.
+# Delete it from the workspace after the test with: databricks bundle destroy -t dev
+bundle:
+  name: nyc_taxi_phase0_check
+
+workspace:
+  # Name of the CLI profile you created with `databricks auth login`. No host or secret in the repo.
+  profile: nyc-free
+
+resources:
+  jobs:
+    phase0_feasibility:
+      name: phase0_feasibility
+      # No cluster settings: a notebook task with no cluster runs on serverless compute.
+      tasks:
+        - task_key: feasibility
+          notebook_task:
+            notebook_path: ./src/phase0_feasibility.ipynb
+            base_parameters:
+              catalog: nyc_taxi_phase0_check
+              schema: check
+              volume: landing
+              cleanup: "true"
+
+targets:
+  dev:
+    mode: development
+    default: true

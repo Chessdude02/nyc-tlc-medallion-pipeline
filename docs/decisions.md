@@ -1,0 +1,225 @@
+# Decision log
+
+Rules: see `CLAUDE.md` (added in Phase 1). Only the project owner can mark a decision `Decided`.
+Old entries are never deleted; a changed decision gets a new entry and the old one is marked `Superseded by D-xx`.
+
+## Summary
+
+| ID | Date | Status | Decision | Related |
+|---|---|---|---|---|
+| D-01 | 2026-11-28 | Decided | Platform: Databricks Free Edition ($0, serverless only) | D-02, D-05 |
+| D-02 | 2026-11-28 | Decided | Languages: Python + SQL only | D-01 |
+| D-03 | 2026-11-28 | Decided | Lakeflow pipeline, Delta tables in Unity Catalog | D-11 |
+| D-04 | 2026-11-28 | Decided | MLflow tracking + Unity Catalog model registry | D-11, D-16 |
+| D-05 | 2026-11-28 | Decided | Start with ~3 months of data; report only rows actually processed | D-01 |
+| D-06 | 2026-11-28 | Proposed | Ingestion path: local download + CLI upload to a Volume (pending Phase 0 internet check) | D-13 |
+| D-07 | 2026-11-28 | Proposed | ML target: hourly pickup demand per zone | D-09 |
+| D-08 | 2026-11-28 | Proposed | Monthly replay of held-back months | D-09 |
+| D-09 | 2026-11-28 | Proposed | Promotion gate: beat champion on WAPE without regressing busy zones | D-07, D-08 |
+| D-10 | 2026-11-28 | Proposed | Separate repo from the Azure Spark/Delta repo; READMEs link each other | — |
+| D-11 | 2026-11-28 | Proposed | Use current product names and APIs found in the docs (bundles, `pyspark.pipelines`, model aliases) | D-03, D-04 |
+| D-12 | 2026-11-28 | Proposed | CLI auth by browser login (OAuth U2M), not a personal access token | D-13 |
+| D-13 | 2026-11-28 | Proposed | Phase 0 test = a throwaway bundle that runs the feasibility notebook as a serverless job | D-06, D-12, D-14 |
+| D-14 | 2026-11-28 | Proposed | Phase 0 uses a throwaway catalog that the notebook drops; final names wait for Phase 1 | D-13 |
+| D-15 | 2026-11-28 | Proposed | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
+| D-16 | 2026-11-28 | Proposed | Train and score on the serverless ML base environment (has LightGBM), pending check | D-04 |
+
+---
+
+## D-01: Platform is Databricks Free Edition
+- **Date:** 2026-11-28 · **Status:** Decided (set by project owner in the master prompt)
+- **Context:** Need a managed lakehouse + ML platform at $0 for a portfolio project.
+- **Options considered:** (a) Free Edition — chosen. (b) 14-day paid trial — expires, so the project cannot be re-run later. (c) Self-managed Spark — already covered by the owner's separate Azure repo (D-10).
+- **Decision:** Databricks Free Edition.
+- **Factors:** No cost; includes Unity Catalog, Lakeflow pipelines, jobs, MLflow.
+- **Trade-offs accepted:** Serverless only, daily compute quota, one pipeline per type, 5 concurrent job tasks, restricted internet, no commercial use, no SLA.
+- **Expected effect:** Whole project runs at $0; scale limited by quota.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/getting-started/free-edition-limitations (fetched 2026-11-28)
+- **Related:** D-02, D-05
+
+## D-02: Python and SQL only
+- **Date:** 2026-11-28 · **Status:** Decided
+- **Context:** Free Edition does not support R or Scala; serverless supports only Spark Connect APIs (no RDDs).
+- **Options considered:** (a) Python + SQL — chosen. (b) Scala — not supported on Free Edition.
+- **Decision:** Python + SQL. No RDD APIs, no DBFS mounts.
+- **Factors:** Platform limits (verified in docs 2026-11-28).
+- **Trade-offs accepted:** None that matter for this project.
+- **Expected effect:** All code runs on serverless.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/compute/serverless/limitations
+- **Related:** D-01
+
+## D-03: One Lakeflow pipeline, Delta tables in Unity Catalog
+- **Date:** 2026-11-28 · **Status:** Decided
+- **Context:** Need bronze → silver → gold with data quality checks. Free Edition allows one active pipeline per pipeline type.
+- **Options considered:** (a) Lakeflow pipeline — chosen. (b) Plain notebooks in a job — loses built-in expectations, lineage and incremental processing.
+- **Decision:** A single Lakeflow pipeline writing Delta tables to Unity Catalog.
+- **Factors:** Built-in expectations and Auto Loader; matches what employers use.
+- **Trade-offs accepted:** Only one pipeline, so all layers live in it.
+- **Expected effect:** One pipeline update refreshes all layers.
+- **Actual measured effect:** not measured yet
+- **Evidence:** —
+- **Related:** D-11
+
+## D-04: MLflow tracking + Unity Catalog model registry
+- **Date:** 2026-11-28 · **Status:** Decided
+- **Context:** Need experiment tracking and versioned models with promotion.
+- **Options considered:** (a) MLflow + UC registry — chosen. (b) Workspace model registry with stages — legacy; Free Edition does not support legacy features.
+- **Decision:** MLflow tracking; models registered in Unity Catalog; promotion by aliases.
+- **Factors:** Built into the platform; aliases are the documented approach.
+- **Trade-offs accepted:** None known.
+- **Expected effect:** Every training run is traceable to a model version.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/machine-learning/manage-model-lifecycle/
+- **Related:** D-11, D-16
+
+## D-05: Start with ~3 months of data
+- **Date:** 2026-11-28 · **Status:** Decided
+- **Context:** Daily compute quota; exceeding it stops compute for the day or longer.
+- **Options considered:** (a) 3 months, scale with approval — chosen. (b) 12 months at once — risks hitting the quota before we know the cost.
+- **Decision:** 3 months first; scale up one step at a time after approval. Report only rows actually processed.
+- **Factors:** Unknown quota size (Databricks does not publish it).
+- **Trade-offs accepted:** Smaller headline numbers early on.
+- **Expected effect:** Pipeline and training fit in one day's quota.
+- **Actual measured effect:** not measured yet
+- **Evidence:** —
+- **Related:** D-01
+
+## D-06: Ingestion path: local download + CLI upload (pending check)
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** Free Edition limits outbound internet to "a limited set of trusted domains". Databricks does not publish the list, so the TLC host may be blocked.
+- **Options considered:** (a) Local download + CLI upload to a Volume — works whatever the network rules are; costs your bandwidth and a manual step. (b) Direct download from a notebook/job into the Volume — fully automated, but only if the TLC host is allowed.
+- **Decision:** Keep (a) as the default until the Phase 0 notebook shows whether (b) works. If (b) works, propose switching (new entry), because it lets the replay job land months on its own.
+- **Factors:** Unknown network rules.
+- **Trade-offs accepted:** Manual step if (b) fails.
+- **Expected effect:** Ingestion works either way.
+- **Actual measured effect:** not measured yet
+- **Evidence:** pending Phase 0 notebook output (checks "reach … tlc" and "download to Volume, then read with Spark")
+- **Related:** D-13
+
+## D-07: ML target is hourly pickup demand per zone
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** Need a forecasting target that is useful and not trivial.
+- **Options considered:** (a) Hourly pickups per zone — chosen. (b) Fare prediction — fare is mostly a function of distance, so it is a weak forecasting story.
+- **Decision:** Forecast hourly pickup count per pickup zone.
+- **Factors:** Real seasonality (hour, weekday), clear baselines, clear business meaning.
+- **Trade-offs accepted:** Many quiet zones with near-zero counts; WAPE handles this better than MAPE.
+- **Expected effect:** Model must beat seasonal-naive and historical-mean baselines.
+- **Actual measured effect:** not measured yet
+- **Evidence:** —
+- **Related:** D-09
+
+## D-08: Monthly replay of held-back months
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** A scheduled retrain on static data proves nothing.
+- **Options considered:** (a) Hold back months and land one per job run — chosen. (b) Retrain on the same data each run — shows the job runs, not that it adapts.
+- **Decision:** Load the first N months as history; each job run lands one held-back month.
+- **Factors:** Gives real numbers for drift and promotion.
+- **Trade-offs accepted:** Time is simulated; README must say so.
+- **Expected effect:** Each run sees new data and must earn promotion.
+- **Actual measured effect:** not measured yet
+- **Evidence:** —
+- **Related:** D-06, D-09
+
+## D-09: Promotion gate
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** Need an objective rule for replacing the champion model.
+- **Options considered:** (a) Beat champion on WAPE by ≥ X% with no busy-zone bucket worse by > Y% — chosen. (b) Always promote the newest model — can ship a worse model.
+- **Decision:** As (a). X and Y to be set in Phase 5 from observed run-to-run noise.
+- **Factors:** Protects the zones that matter most.
+- **Trade-offs accepted:** May keep an older model longer than needed.
+- **Expected effect:** Promotion only on real improvement.
+- **Actual measured effect:** not measured yet
+- **Evidence:** —
+- **Related:** D-07, D-08
+
+## D-10: Separate repo from the Azure Spark/Delta project
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** The owner has a separate Azure Spark/Delta performance repo.
+- **Options considered:** (a) Separate repos, READMEs link each other — chosen. (b) One combined repo — mixes two different stories and makes each harder to read.
+- **Decision:** This repo is the managed-platform + ML project; the Azure repo is the raw Spark performance project.
+- **Factors:** Clear story per repo.
+- **Trade-offs accepted:** Some setup repeated.
+- **Expected effect:** Each repo reads on its own.
+- **Actual measured effect:** not measured yet
+- **Evidence:** —
+- **Related:** —
+
+## D-11: Use current product names and APIs from the docs
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** Databricks renames products often. The master prompt uses some older names. Checked the docs on 2026-11-28.
+- **Findings:**
+  - "Databricks Asset Bundles" are now **Declarative Automation Bundles**. Still a CLI feature, still configured in `databricks.yml`.
+  - Pipelines are now called **Lakeflow pipelines** (built on Apache Spark Declarative Pipelines). The docs no longer use the name "Lakeflow Declarative Pipelines".
+  - Python API: `from pyspark import pipelines as dp`. Streaming table = `@dp.table`, materialized view = `@dp.materialized_view`, view = `@dp.temporary_view`. `import dlt` is the old syntax.
+  - Expectations (`dp.expect…`) are Databricks-only, not in open-source Spark. So pipeline code cannot be fully run locally; keep logic in pure functions (Phase 3).
+  - Model registry: use aliases (`set_registered_model_alias`), not stages.
+- **Options considered:** (a) Current APIs — chosen. (b) Old `import dlt` syntax — still documented as a mapping but not the current API; reads as dated to a reviewer.
+- **Decision:** Use the current names in code and docs.
+- **Factors:** Docs as of 2026-11-28.
+- **Trade-offs accepted:** Fewer blog/Stack Overflow examples use the new syntax.
+- **Expected effect:** Code matches current docs.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/dev-tools/bundles/ , https://docs.databricks.com/aws/en/ldp/developer/python-ref , https://docs.databricks.com/aws/en/machine-learning/manage-model-lifecycle/
+- **Related:** D-03, D-04
+
+## D-12: CLI auth by browser login, not a personal access token
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** The master prompt asks for a personal access token. The docs now label tokens "legacy" and recommend OAuth user-to-machine login.
+- **Options considered:** (a) Browser login, `databricks auth login --host … --profile nyc-free` — chosen. (b) Personal access token — long-lived secret in a file; kept only as a fallback if (a) fails.
+- **Decision:** (a). Tokens expire after 1 hour and are stored in Windows Credential Manager (CLI 1.0.0+).
+- **Factors:** Docs recommendation; no secret on disk.
+- **Trade-offs accepted:** Re-login now and then. GitHub Actions cannot use this; CI will only lint and unit test, not deploy (revisit if CI deploy is wanted).
+- **Expected effect:** Auth works with no stored secret.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/dev-tools/cli/authentication ; pending your Step 3 result
+- **Related:** D-13
+
+## D-13: Phase 0 test is a throwaway bundle running a serverless job
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** Phase 0 must prove bundle deploy works on Free Edition with a real deploy. The docs do not mention Free Edition on the bundles pages, so it has to be tested.
+- **Options considered:** (a) A bundle that deploys a job running the feasibility notebook — chosen; one run proves bundle deploy, serverless jobs, network and Unity Catalog. (b) Run the notebook by hand in the UI — proves nothing about bundles. (c) A bundle with a pipeline — uses the single pipeline slot and more quota for no extra information now.
+- **Decision:** (a), in `phase0/feasibility_bundle/`, kept apart from the real bundle (Phase 1).
+- **Factors:** Most proof for the least quota.
+- **Trade-offs accepted:** The folder is throwaway; delete or archive it in Phase 1 (new entry).
+- **Expected effect:** One `bundle run` answers all Phase 0 questions.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `phase0/feasibility_bundle/databricks.yml`, `phase0/feasibility_bundle/src/phase0_feasibility.ipynb`; pending run output
+- **Related:** D-06, D-12, D-14
+
+## D-14: Throwaway catalog for Phase 0
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** The test must create a catalog, schema and Volume. Final names (`nyc_taxi`, …) are a Phase 1 proposal.
+- **Options considered:** (a) `nyc_taxi_phase0_check`, dropped by the notebook at the end — chosen. (b) Create `nyc_taxi` now — fixes names before Phase 1 review.
+- **Decision:** (a). On serverless workspaces, `CREATE CATALOG` with no location uses default storage (per docs).
+- **Factors:** Keeps Phase 1 naming open; leaves nothing behind.
+- **Trade-offs accepted:** Dropped data stays in a 7-day recovery window (docs); harmless at this size.
+- **Expected effect:** Workspace left clean.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/storage/default-storage
+- **Related:** D-13
+
+## D-15: Require Databricks CLI 1.20.0 or newer
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** The bundle docs say CLI 0.218.0+, but the release notes show the Terraform deployment engine was removed in CLI 1.20.0 (2026-10-07); the direct engine has been the default since 1.3.0.
+- **Options considered:** (a) 1.20.0+ — chosen; one deployment engine, matches current docs. (b) Pin 1.19 — only needed for old Terraform state, which this new repo does not have.
+- **Decision:** (a). `winget install Databricks.DatabricksCLI` installs the latest.
+- **Factors:** New repo, no old state.
+- **Trade-offs accepted:** None known.
+- **Expected effect:** No engine migration issues.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/release-notes/dev-tools/bundles ; pending your `databricks version` output
+- **Related:** D-12, D-13
+
+## D-16: Train and score on the serverless ML base environment (pending check)
+- **Date:** 2026-11-28 · **Status:** Proposed
+- **Context:** Phase 4 needs LightGBM. Serverless environment version 6 lists `lightgbm 4.6.0` in the **ML** base environment, not in Standard. Installing from PyPI depends on Free Edition's unpublished trusted-domain list.
+- **Options considered:** (a) ML base environment — chosen if selectable on Free Edition; no install step. (b) `%pip install lightgbm` on Standard — depends on PyPI being reachable and reinstalls every session. (c) scikit-learn `HistGradientBoostingRegressor` — in Standard (scikit-learn 1.7.2), no install, slightly weaker tooling; fallback if (a) and (b) fail.
+- **Decision:** (a), confirmed by Phase 0 Step 6.
+- **Factors:** Fewer moving parts.
+- **Trade-offs accepted:** ML environment may start slower (not measured).
+- **Expected effect:** `import lightgbm` works with no install.
+- **Actual measured effect:** not measured yet
+- **Evidence:** https://docs.databricks.com/aws/en/release-notes/serverless/environment-version/six ; pending Step 6 output
+- **Related:** D-04
