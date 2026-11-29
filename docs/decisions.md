@@ -255,8 +255,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Clear medallion layout a reviewer recognises; setup is reproducible from the repo; `bundle destroy` cannot wipe data.
 - **Trade-offs accepted:** Catalogs in bundles need the direct deployment engine (fine on CLI 1.28). If development mode renames schemas (docs are unclear), names differ from config; checked with `bundle summary` before deploy.
 - **Expected effect:** `bundle deploy` creates 1 catalog, 5 schemas, 1 Volume; the smoke job sees all of them.
-- **Actual measured effect:** (filled 2026-11-28) First `bundle summary` with `mode: development` showed schemas as `dev_vt5285_raw`, `dev_vt5285_bronze`, … while the catalog and Volume kept plain names. Not deployed; fixed by D-22. (added 2026-11-28) Second attempt: `bundle deploy` failed to create the catalog (`400 INVALID_STATE: Metastore storage root URL does not exist`), so schemas and Volume were not created; job `smoke_import` was created. See D-23.
-- **Evidence:** `resources/uc.yml`, `src/nyc_taxi/config.py`, `tests/test_config.py::test_bundle_schemas_and_volume_match_config`, `tests/test_config.py::test_uc_objects_cannot_be_destroyed_by_bundle`; docs https://docs.databricks.com/aws/en/dev-tools/bundles/resources (catalogs, schemas, volumes, lifecycle)
+- **Actual measured effect:** (filled 2026-11-28) First `bundle summary` with `mode: development` showed schemas as `dev_vt5285_raw`, `dev_vt5285_bronze`, … while the catalog and Volume kept plain names. Not deployed; fixed by D-22. (added 2026-11-28) Second attempt: `bundle deploy` failed to create the catalog (`400 INVALID_STATE: Metastore storage root URL does not exist`), so schemas and Volume were not created; job `smoke_import` was created. See D-23. (added 2026-11-28) After D-22 and D-23: deploy created schemas `nyc_taxi.raw/bronze/silver/gold/ml` and Volume `/Volumes/nyc_taxi/raw/tlc` (0 entries); the smoke job found all of them.
+- **Evidence:** `resources/uc.yml`, `src/nyc_taxi/config.py`, `tests/test_config.py::test_bundle_schemas_and_volume_match_config`, `tests/test_config.py::test_uc_objects_cannot_be_destroyed_by_bundle`; docs https://docs.databricks.com/aws/en/dev-tools/bundles/resources (catalogs, schemas, volumes, lifecycle) — (added 2026-11-28) smoke job `smoke_import` run 2026-11-28 19:22:09–19:22:49 local, TERMINATED SUCCESS, JSON `status: PASS`
 - **Related:** D-17, D-19
 
 ## D-19: Code layout and how Databricks code imports it
@@ -271,8 +271,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Same import path in tests, pipeline and jobs; no build step; both mechanisms are in the docs.
 - **Trade-offs accepted:** Each job entry point has 3 lines of `sys.path` setup. Training tasks will need the ML environment (D-16); how a job task selects it is checked in Phase 4.
 - **Expected effect:** The smoke job imports `nyc_taxi` on Databricks with no install step.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/jobs/smoke_import.py`, `resources/smoke_job.yml`; docs https://docs.databricks.com/aws/en/ldp/import-workspace-files , https://docs.databricks.com/aws/en/compute/serverless/limitations , https://docs.databricks.com/aws/en/dev-tools/bundles/examples
+- **Actual measured effect:** (filled 2026-11-28) `import nyc_taxi` worked in a serverless Python task via `--src-root /Workspace/Users/<user>/.bundle/nyc_taxi/dev/files/src`; no install or wheel build. Run took ≈40 s wall clock including startup.
+- **Evidence:** `src/jobs/smoke_import.py`, `resources/smoke_job.yml`; docs https://docs.databricks.com/aws/en/ldp/import-workspace-files , https://docs.databricks.com/aws/en/compute/serverless/limitations , https://docs.databricks.com/aws/en/dev-tools/bundles/examples — (added 2026-11-28) smoke job `smoke_import` run 2026-11-28 19:22:09–19:22:49 local, TERMINATED SUCCESS, JSON `status: PASS`
 - **Related:** D-11, D-18, D-21
 
 ## D-20: Keep `phase0/` as frozen evidence
@@ -326,6 +326,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Measured: the API fails, SQL works.
 - **Trade-offs accepted:** One manual, one-time step before the first deploy on a fresh workspace (documented in `docs/execution.md`). The catalog comment is set by SQL, not the bundle.
 - **Expected effect:** After the SQL step, `bundle deploy` creates 5 schemas and 1 Volume.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `scripts/create_catalog.sql`, `resources/uc.yml`, `tests/test_config.py::test_catalog_not_managed_by_bundle`, `tests/test_config.py::test_create_catalog_script_uses_config_name`; Phase 0 run (D-14); docs https://docs.databricks.com/aws/en/storage/default-storage
+- **Actual measured effect:** (filled 2026-11-28) SQL `CREATE CATALOG IF NOT EXISTS nyc_taxi` in the SQL editor worked (owner report); the following `bundle deploy` created all 5 schemas and the Volume in it.
+- **Evidence:** `scripts/create_catalog.sql`, `resources/uc.yml`, `tests/test_config.py::test_catalog_not_managed_by_bundle`, `tests/test_config.py::test_create_catalog_script_uses_config_name`; Phase 0 run (D-14); docs https://docs.databricks.com/aws/en/storage/default-storage — (added 2026-11-28) smoke job `smoke_import` run 2026-11-28 19:22:09–19:22:49 local, TERMINATED SUCCESS, JSON `status: PASS`
 - **Related:** D-18, D-14

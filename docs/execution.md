@@ -244,7 +244,10 @@ D-06 to D-17 set to Decided per owner approval.
 **Key numbers (real runs):**
 - Local check in the build container, Python 3.13 (not the CI runner): `ruff check .` passed; `pytest -q` 13 passed in 0.09 s (16 after the D-22 and D-23 tests); call graph up to date (7 functions/classes, 5 edges).
 - CI on GitHub (Python 3.12), run 46197746907 on commit `c4b294a`: install, lint, unit tests and call-graph check all succeeded (job ≈ 9 s, 22:39:32–22:39:41 UTC).
-- `bundle validate` / `summary` / `deploy` / smoke run on Databricks: not measured yet.
+- `bundle summary` (2nd): plain schema names, job `smoke_import`.
+- Catalog created with `scripts/create_catalog.sql` in the SQL editor (owner report; output not pasted).
+- `bundle deploy` (after D-23): succeeded (inferred from the smoke run; deploy output not pasted).
+- Smoke run `smoke_import`: RUNNING 19:22:09 → TERMINATED SUCCESS 19:22:49 local (≈40 s wall clock). `import_nyc_taxi: PASS`; 5/5 schemas exist; Volume `/Volumes/nyc_taxi/raw/tlc` exists with 0 entries; `status: PASS`.
 
 **Problems and fixes:**
 - Ruff linted the Phase 0 notebook (undefined `spark`/`dbutils` are notebook globals). Excluded `phase0/` from ruff (D-20).
@@ -252,15 +255,16 @@ D-06 to D-17 set to Decided per owner approval.
 - First real `bundle deploy`: catalog creation refused by the catalogs API (`400 INVALID_STATE`, no metastore storage root); schemas and Volume not created; job `smoke_import` created. Moved catalog creation to `scripts/create_catalog.sql` (D-23), which uses the SQL path that worked in Phase 0.
 - Owner first ran `validate`/`deploy` inside `phase0/feasibility_bundle/`, which re-created the Phase 0 job; removed again with `bundle destroy`.
 
-**Open items:** owner approval of D-18 to D-23; create catalog, deploy + smoke run.
+**Open items:** owner approval of D-18 to D-23; merge `phase-1-scaffold` into `main`.
 
 **Next actions**
 - [x] Owner: first `bundle summary` — showed `dev_vt5285_` schema prefix; fixed (D-22)
 - [x] Owner: `databricks bundle summary` again — plain names `raw`, `bronze`, `silver`, `gold`, `ml`; job `smoke_import` (D-22 works)
 - [x] Owner: first `bundle deploy` — catalog refused by API (D-23)
-- [ ] Owner: run `scripts/create_catalog.sql` in the SQL editor
-- [ ] Owner: `databricks bundle deploy`, `databricks bundle run smoke_import` — send output
+- [x] Owner: ran `scripts/create_catalog.sql` in the SQL editor
+- [x] Owner: `databricks bundle deploy`, `databricks bundle run smoke_import` — PASS
 - [x] D-21 measured (first CI run green)
-- [ ] Fill measured effect of D-18, D-19
+- [x] Fill measured effect of D-18, D-19, D-22, D-23
+- [ ] Owner: merge `phase-1-scaffold` into `main`
 - [ ] Owner: approve or change D-18 to D-23
 - [ ] Phase 2 after "go"
