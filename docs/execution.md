@@ -255,7 +255,7 @@ D-06 to D-17 set to Decided per owner approval.
 - First real `bundle deploy`: catalog creation refused by the catalogs API (`400 INVALID_STATE`, no metastore storage root); schemas and Volume not created; job `smoke_import` created. Moved catalog creation to `scripts/create_catalog.sql` (D-23), which uses the SQL path that worked in Phase 0.
 - Owner first ran `validate`/`deploy` inside `phase0/feasibility_bundle/`, which re-created the Phase 0 job; removed again with `bundle destroy`.
 
-**Open items:** owner approval of D-18 to D-23; merge `phase-1-scaffold` into `main`.
+**Open items:** merge `phase-1-scaffold` into `main`.
 
 **Next actions**
 - [x] Owner: first `bundle summary` — showed `dev_vt5285_` schema prefix; fixed (D-22)
@@ -266,5 +266,5 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] D-21 measured (first CI run green)
 - [x] Fill measured effect of D-18, D-19, D-22, D-23
 - [ ] Owner: merge `phase-1-scaffold` into `main`
-- [ ] Owner: approve or change D-18 to D-23
+- [x] Owner: approved D-18 to D-23 (2026-11-29)
 - [ ] Phase 2 after "go"

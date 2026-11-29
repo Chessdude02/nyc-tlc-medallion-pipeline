@@ -24,12 +24,12 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-15 | 2026-11-28 | Decided | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
 | D-16 | 2026-11-28 | Decided | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
 | D-17 | 2026-11-28 | Decided | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
-| D-18 | 2026-11-28 | Proposed (catalog-creation part superseded by D-23) | Unity Catalog names: catalog `nyc_taxi`; schemas raw, bronze, silver, gold, ml; one Volume `raw.tlc`; created by the bundle and protected from destroy | D-17, D-19 |
-| D-19 | 2026-11-28 | Proposed | Code layout: package `src/nyc_taxi/` for all logic; thin `src/pipeline/` and `src/jobs/`; jobs import via `--src-root` on `sys.path` | D-11, D-18, D-21 |
-| D-20 | 2026-11-28 | Proposed | Keep `phase0/` in git as frozen evidence; exclude it from the bundle sync and from lint | D-13 |
-| D-21 | 2026-11-28 | Proposed | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
-| D-22 | 2026-11-28 | Proposed | Bundle `dev` target uses presets (schedules paused) instead of `mode: development`, so UC names are not prefixed | D-18 |
-| D-23 | 2026-11-28 | Proposed | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
+| D-18 | 2026-11-28 | Decided (catalog-creation part superseded by D-23) | Unity Catalog names: catalog `nyc_taxi`; schemas raw, bronze, silver, gold, ml; one Volume `raw.tlc`; created by the bundle and protected from destroy | D-17, D-19 |
+| D-19 | 2026-11-28 | Decided | Code layout: package `src/nyc_taxi/` for all logic; thin `src/pipeline/` and `src/jobs/`; jobs import via `--src-root` on `sys.path` | D-11, D-18, D-21 |
+| D-20 | 2026-11-28 | Decided | Keep `phase0/` in git as frozen evidence; exclude it from the bundle sync and from lint | D-13 |
+| D-21 | 2026-11-28 | Decided | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
+| D-22 | 2026-11-28 | Decided | Bundle `dev` target uses presets (schedules paused) instead of `mode: development`, so UC names are not prefixed | D-18 |
+| D-23 | 2026-11-28 | Decided | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
 
 ---
 
@@ -244,7 +244,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-06, D-08
 
 ## D-18: Unity Catalog names, created by the bundle
-- **Date:** 2026-11-28 · **Status:** Proposed — (2026-11-28) the part "catalog created by the bundle" is superseded by D-23; names and Volume layout unchanged
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-29: owner approved D-18 to D-23 in chat) — (2026-11-28) the part "catalog created by the bundle" is superseded by D-23; names and Volume layout unchanged
 - **Context:** The master prompt suggests catalog `nyc_taxi` with schemas `raw`, `bronze`, `silver`, `gold`, `ml`, and asks for a proposal, not an assumption. D-17 needs a place for history months, held-back replay months and the zone lookup.
 - **Options considered:**
   - (a) Catalog `nyc_taxi`; schemas `raw`, `bronze`, `silver`, `gold`, `ml`; **one** managed Volume `nyc_taxi.raw.tlc` with folders `landing/yellow/` (Auto Loader reads only this), `replay/yellow/` (held back), `reference/` (zone lookup). Declared in `resources/uc.yml` with `prevent_destroy: true` — chosen.
@@ -260,7 +260,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-17, D-19
 
 ## D-19: Code layout and how Databricks code imports it
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-29: owner approved D-18 to D-23 in chat)
 - **Context:** The master prompt layout puts `transforms/`, `features/`, `training/`, `scoring/` directly under `src/`. Pipeline files and job tasks on serverless must import shared code. Docs: serverless has no fixed working directory ("use absolute paths"); a pipeline's `root_path` is added to `sys.path`; notebook tasks cannot take task libraries.
 - **Options considered:**
   - (a) One package `src/nyc_taxi/` (with `transforms/`, `features/`, `training/`, `scoring/` inside) for all logic. Pipeline source in `src/pipeline/` with pipeline `root_path` = `src/`. Job entry points are Python files in `src/jobs/` that receive `--src-root ${workspace.file_path}/src` and put it on `sys.path` — chosen.
@@ -276,7 +276,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-11, D-18, D-21
 
 ## D-20: Keep `phase0/` as frozen evidence
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-29: owner approved D-18 to D-23 in chat)
 - **Context:** D-13 marked the Phase 0 bundle as throwaway. D-06, D-12 to D-16 cite it as evidence.
 - **Options considered:** (a) Keep it unchanged in git; exclude it from the main bundle's sync and from ruff — chosen. (b) Delete it — breaks the evidence links in decided entries. (c) Move it under `docs/` — changes paths that entries already cite.
 - **Decision:** (a).
@@ -288,7 +288,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-13
 
 ## D-21: CI scope
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-29: owner approved D-18 to D-23 in chat)
 - **Context:** The master prompt asks for lint + unit tests on a Linux runner. Login is browser-based (D-12), so CI has no Databricks credentials.
 - **Options considered:** (a) GitHub Actions on Python 3.12: `ruff check`, `pytest`, and `gen_callgraph.py --check` (fails if `docs/callgraph.md` is stale) — chosen. (b) Also deploy the bundle from CI — needs a service principal secret in GitHub; not needed for a single-owner portfolio project. (c) Lint and tests only — the call graph would drift from the code.
 - **Decision:** (a). PySpark-based tests are added in Phase 3 when there are transforms to test (pyspark is not installed in CI yet).
@@ -300,7 +300,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-12, D-19
 
 ## D-22: `dev` target uses presets, not development mode
-- **Date:** 2026-11-28 · **Status:** Proposed
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-29: owner approved D-18 to D-23 in chat)
 - **Context:** `databricks bundle summary` (owner run, 2026-11-28) showed that `mode: development` renames every schema to `dev_vt5285_<name>`. The catalog and Volume kept their names. `nyc_taxi/config.py` and every table name assume plain schema names, and schemas are `prevent_destroy`, so a wrong deploy would be hard to undo. The docs say modes are optional and presets override mode behavior.
 - **Options considered:**
   - (a) Drop `mode: development`; set presets `trigger_pause_status: PAUSED` and `pipelines_development: true` — chosen. Keeps the two behaviors that matter (schedules paused for the quota; pipeline dev mode) and no renaming.
@@ -315,7 +315,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-18
 
 ## D-23: Create the catalog once with SQL; the bundle manages schemas and the Volume
-- **Date:** 2026-11-28 · **Status:** Proposed · **Replaces:** the "catalog created by the bundle" part of D-18
+- **Date:** 2026-11-28 · **Status:** Decided (2026-11-29: owner approved D-18 to D-23 in chat) · **Replaces:** the "catalog created by the bundle" part of D-18
 - **Context:** `databricks bundle deploy` (owner run, 2026-11-28) failed: `cannot create resources.catalogs.nyc_taxi: Metastore storage root URL does not exist. Default Storage is enabled in your account. You can use the UI to create a new catalog using Default Storage, or please provide a storage location for the catalog. (400 INVALID_STATE)` from `POST /api/2.1/unity-catalog/catalogs`. In Phase 0, SQL `CREATE CATALOG IF NOT EXISTS` with no location worked on the same workspace (D-14), matching the default-storage docs. Free Edition does not allow custom storage locations, so "provide a storage location" is not an option.
 - **Options considered:**
   - (a) Create the catalog once with SQL (`scripts/create_catalog.sql`, run in the SQL editor); bundle keeps schemas and the Volume with `catalog_name: ${var.catalog}` — chosen.
