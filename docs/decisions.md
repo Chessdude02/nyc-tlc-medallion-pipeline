@@ -30,8 +30,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-21 | 2026-11-28 | Decided | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
 | D-22 | 2026-11-28 | Decided | Bundle `dev` target uses presets (schedules paused) instead of `mode: development`, so UC names are not prefixed | D-18 |
 | D-23 | 2026-11-28 | Decided | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
-| D-24 | 2026-11-29 | Proposed | Months: history 2026-01 to 2026-03 in landing; replay 2026-04 to 2026-06 held back; scale up backwards (6 → from 2025-10, 12 → from 2025-04) | D-05, D-08, D-17 |
-| D-25 | 2026-11-29 | Proposed | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
+| D-24 | 2026-11-29 | Decided | Months: history 2026-01 to 2026-03 in landing; replay 2026-04 to 2026-06 held back; scale up backwards (6 → from 2025-10, 12 → from 2025-04) | D-05, D-08, D-17 |
+| D-25 | 2026-11-29 | Decided | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
 
 ---
 
@@ -333,7 +333,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-18, D-14
 
 ## D-24: Which months to use
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-29: owner approved D-24 and D-25 in chat)
 - **Context:** D-05 starts with ~3 months; D-08/D-17 hold back months for replay. Measured on 2026-11-29 by reading the Parquet footers of every yellow file from 2025-01 to 2026-09 (`scripts/inspect_tlc_source.py` → `reports/tlc_source_footers.csv`): 2026-10 onward is not published yet (HTTP 403); 2025-01 to 2026-05 share one 20-column schema; **from 2026-06 every file has a 21st column, `request_source` (string)**. Files from 2024 lack `cbd_congestion_fee` (congestion pricing started January 2025), so going before 2025-01 adds another schema.
 - **Options considered:**
   - (a) History 2026-01, 02, 03 (landing); replay 2026-04, 05, 06 (held back) — chosen. Recent; history has one schema; the third replay month brings the real `request_source` column, so the replay tests how the pipeline handles a real schema change.
@@ -348,7 +348,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-05, D-08, D-17
 
 ## D-25: How landed files are checked and counted
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-29: owner approved D-24 and D-25 in chat)
 - **Context:** The master prompt asks for file sizes and row counts per month "from a real count". Files are downloaded on the owner's PC and uploaded with the CLI (D-17), so the count must describe what actually arrived in the Volume, not just what was downloaded.
 - **Options considered:**
   - (a) A Databricks job (`landing_inventory`) that reads each file in the Volume: size, SHA-256, `num_rows` from the Parquet footer, columns; compares size and SHA-256 with `manifest.csv` from the download script; fails if a month is in both landing and replay; writes one row per file to `nyc_taxi.raw.landing_inventory` — chosen.

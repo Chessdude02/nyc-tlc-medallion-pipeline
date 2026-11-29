@@ -363,7 +363,7 @@ D-06 to D-17 set to Decided per owner approval.
   untested until the owner's first run. (2026-11-29) First run worked: the inventory found all 6 files intact in the right folders. Written for Windows PowerShell 5.1: no PowerShell 7-only syntax; CLI calls go
   through a helper so expected CLI errors (e.g. a folder that does not exist yet) do not stop the script.
 
-**Open items:** owner approval of D-24, D-25.
+**Open items:** merge `phase-2-landing` into `main`.
 
 **Next actions**
 - [x] Owner: pull `phase-2-landing`, `databricks bundle deploy`
@@ -371,4 +371,4 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: `databricks bundle run landing_inventory` — `ok: true`
 - [x] Fill D-24/D-25 measured effect and `reports/metrics.csv` from the inventory run
 - [ ] Owner: merge `phase-2-landing` into `main`
-- [ ] Owner: approve or change D-24, D-25
+- [x] Owner: approved D-24, D-25 (2026-11-29)
