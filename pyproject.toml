@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nyc_taxi"
+version = "0.1.0"
+description = "NYC TLC Yellow Taxi lakehouse and hourly demand forecasting on Databricks Free Edition"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+# Local / CI only. Databricks serverless already provides pyspark, mlflow, pandas, etc.
+dev = [
+    "pytest==8.4.2",
+    "ruff==0.14.6",
+    "pyyaml==6.0.3",
+    "pyan3==2.9.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["nyc_taxi*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+extend-exclude = ["phase0"]  # frozen Phase 0 evidence (D-20)
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
