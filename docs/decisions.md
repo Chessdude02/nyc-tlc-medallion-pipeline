@@ -32,6 +32,11 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-23 | 2026-11-28 | Decided | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
 | D-24 | 2026-11-29 | Decided | Months: history 2026-01 to 2026-03 in landing; replay 2026-04 to 2026-06 held back; scale up backwards (6 → from 2025-10, 12 → from 2025-04) | D-05, D-08, D-17 |
 | D-25 | 2026-11-29 | Decided | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
+| D-26 | 2026-11-29 | Proposed | Timestamps are New York local wall-clock time stored as TIMESTAMP_NTZ; no time-zone conversion | D-27, D-30 |
+| D-27 | 2026-11-29 | Proposed | Data quality: 8 quarantine rules + duplicates → quarantine table; 4 warn rules; 2 fail rules | D-26, D-28 |
+| D-28 | 2026-11-29 | Proposed | Silver and gold are materialized views; gold `zone_hour_demand` holds observed hours only (zeros filled in Phase 4) + `daily_borough_summary` | D-03, D-07, D-27 |
+| D-29 | 2026-11-29 | Proposed | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
+| D-30 | 2026-11-29 | Proposed | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
 
 ---
 
@@ -362,3 +367,85 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-29) First run `ok: true`, no problems: all 6 files `size_match` and `sha256_match` true; no month in two folders; zone lookup 12,331 bytes, 265 zones. In-script runtime 10.1 s (SHA-256 over ~390 MB included); job ≈50 s wall clock including startup.
 - **Evidence:** `src/jobs/landing_inventory.py`, `src/nyc_taxi/landing.py`, `resources/landing_inventory_job.yml`, `tests/test_landing.py` — (added 2026-11-29) `reports/metrics.csv` run_id `landing_inventory_20261129T192047Z`; table `nyc_taxi.raw.landing_inventory`
 - **Related:** D-05, D-17
+
+## D-26: Timestamps are New York local time, stored as TIMESTAMP_NTZ
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** TLC pickup/dropoff times are New York wall-clock times with no time zone. The Parquet files store them as timestamps without a zone (`timestamp[us]`, Phase 2 footers). Serverless sessions run in UTC (Phase 0). Local PySpark 4.2.1 reads these columns as `timestamp_ntz` (measured on 2026-01). Demand depends on local hour (rush hours), so local time is what the model needs.
+- **Options considered:**
+  - (a) Keep wall-clock time as `TIMESTAMP_NTZ`; `standardize()` casts explicitly so the result does not depend on how the reader inferred the type — chosen.
+  - (b) Convert to UTC instants (`TIMESTAMP`) — correct for cross-zone systems, but every hour-of-day feature would then need converting back, and the fall-back hour in November is ambiguous.
+  - (c) Leave whatever type the reader infers — result would depend on reader settings and the session time zone.
+- **Decision:** (a). Silver columns `pickup_ts`, `dropoff_ts`, `pickup_hour` are `TIMESTAMP_NTZ` in local time.
+- **Factors:** Matches how riders and the target behave; one explicit cast; checked after every run (D-30: quietest hour must be 02–06, busiest 14–21).
+- **Trade-offs accepted:** Daylight saving: on 2026-03-08 the local hour 02:00 does not exist (no trips can fall in it); Phase 4 must not treat that hour as zero demand. Durations across the DST switch can be off by one hour for the few trips spanning 02:00 that night.
+- **Expected effect:** Local preview of 2026-01 (not Databricks): quietest hour 4, busiest 18.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/transforms/trips.py::standardize`, `tests/test_transforms.py::test_standardize_names_types_and_lineage`, `src/nyc_taxi/pipeline_checks.py`
+- **Related:** D-27, D-30
+
+## D-27: Data quality rules and what happens on failure
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** The master prompt asks for expectations with drop vs warn vs fail, each choice logged, and a quarantine table with a reason. Rules were set after profiling the real 2026-01 file locally (3,724,889 rows; see the Phase 3 log). The documented pattern: flag rows in a private table with `expect_all` (metrics), then split into valid and quarantined.
+- **Rules and actions:**
+  - **Quarantine** (row goes to `silver.yellow_trips_quarantine` with all failed rule names and `primary_reason`): `pickup_ts_present`, `dropoff_ts_present`, `positive_duration` (dropoff after pickup; 1.21% of 2026-01, zero-length records), `duration_at_most_24h`, `pickup_in_file_month` (7 rows in 2026-01), `known_pickup_zone` (IDs 1–263; 264 "Unknown" and 265 "Outside of NYC" cannot be used for zone demand; 0.16%), `distance_0_to_200_miles`, `non_negative_amounts` (fare and total ≥ 0; 1.07%, refunds/voids), plus `duplicate` (exact copy of all trip columns; later copy quarantined; 0 in 2026-01).
+  - **Warn** (kept in silver, counted): `passenger_count_present` (29.2% missing in 2026-01 — dropping would remove real demand), `known_rate_code` (missing on the same rows), `known_vendor`, `nonzero_distance` (120,682 silver rows in the 2026-01 preview, 3.3%; can be GPS gaps on real trips).
+  - **Fail** (stop the update): bronze `source_file_present` (lineage lost = ingest is broken); zones `location_id_present` (lookup file damaged).
+- **Options considered:**
+  - (a) Flag + split into silver/quarantine, warn for common-but-real gaps, fail only for broken ingest — chosen.
+  - (b) `expect_or_drop` for all rules — rows disappear with no table to inspect or count by reason; the prompt requires a quarantine table.
+  - (c) `expect_or_fail` on trip rules — about 2.4% of every month fails a rule, so every update would fail.
+  - (d) Warn only — bad rows (negative fares, impossible durations) would reach gold and the model.
+- **Decision:** (a). Every bronze row ends up in exactly one of silver or quarantine; `pipeline_report` checks bronze = silver + quarantine.
+- **Factors:** Real failure rates from profiling; full accounting; per-rule metrics in the event log.
+- **Trade-offs accepted:** Thresholds (24 h, 200 miles) are judgement calls, not TLC rules. Zero-duration records may include a few real trips with clock errors. Excluding zones 264/265 means demand for "unknown" pickups is not forecast.
+- **Expected effect:** Local preview of 2026-01 (not Databricks): 90,976 rows quarantined (2.44%) — `positive_duration` 45,070, `non_negative_amounts` 39,869, `known_pickup_zone` 5,881, `distance_0_to_200_miles` 114, `duration_at_most_24h` 35, `pickup_in_file_month` 7 (primary reasons).
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/transforms/trips.py` (`QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES`), `src/pipeline/nyc_taxi_pipeline.py`, `tests/test_transforms.py::test_each_quarantine_rule`, `::test_duplicates_keep_first_ingested_copy`, `::test_valid_plus_quarantine_equals_input`; docs https://docs.databricks.com/aws/en/ldp/expectations , https://docs.databricks.com/aws/en/ldp/expectation-patterns
+- **Related:** D-26, D-28
+
+## D-28: Silver and gold are materialized views; what gold contains
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** Silver needs exact deduplication across all rows, and gold needs aggregates that stay correct when a new month arrives. The pipeline runs a few times in total (initial load + replay months), not continuously.
+- **Options considered:**
+  - (a) Bronze streaming table; private flagged materialized view; silver, quarantine, zones and gold as materialized views — chosen.
+  - (b) Streaming tables all the way — cheaper per run, but streaming deduplication needs a watermark, and TLC files are not ordered by time, so late rows could be dropped or duplicates missed.
+  - (c) Plain batch notebooks — loses expectations, lineage and the pipeline graph (D-03).
+- **Gold contents:** `gold.zone_hour_demand` — one row per pickup zone and local hour **with at least one trip** (trip_count, avg_fare, avg_distance_mi, avg_duration_min, borough, zone, calendar columns). Hours with no trips are not rows: the Phase 4 feature step builds the full zone × hour grid and fills zeros, so "missing" and "zero" are never confused. Local preview: 37% of zone-hours in 2026-01 had no trips. `gold.daily_borough_summary` — trips, total amount, averages per date and pickup borough (analytics table).
+- **Decision:** (a).
+- **Factors:** Correct dedup and aggregates; small data (≈11–23M rows); refresh cost measured in this phase.
+- **Trade-offs accepted:** Materialized views may recompute fully on each update (serverless can refresh some incrementally; not measured). If runtime grows too much at 12 months, revisit (new entry).
+- **Expected effect:** One update builds all tables; runtime to be measured.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/transforms/gold.py`, `tests/test_transforms.py::test_zone_hour_demand_and_daily_borough`
+- **Related:** D-03, D-07, D-27
+
+## D-29: Bronze ingest and the 2026-06 schema change
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** Bronze reads `landing/yellow` with Auto Loader. The third replay month (2026-06, D-24) adds `request_source`. Docs: with an inferred schema, Auto Loader's default `addNewColumns` adds the column, stops the stream once (`UnknownFieldException`) and continues after a restart; `rescue` never evolves and puts unknown columns in `_rescued_data` as JSON; in a pipeline the schema location is managed automatically. D-22 keeps pipelines in development mode, which does not retry failed updates automatically.
+- **Options considered:**
+  - (a) Inferred schema, default `addNewColumns`, development mode; the one expected stop at 2026-06 is handled by re-running the update (Phase 5 job: one task retry) — chosen.
+  - (b) `rescue` mode — never stops, but `request_source` would sit inside a JSON string column; silver would need extra parsing to use it.
+  - (c) Fixed schema with mode `none` — the new column would be silently ignored.
+  - (d) Production mode (automatic retries) — handles the restart, but also retries real failures and spends quota without asking.
+- **Decision:** (a). `standardize()` already maps `request_source` and outputs a typed null for older files.
+- **Factors:** Shows a real schema change handled in the open; no hidden data; quota protected.
+- **Trade-offs accepted:** The update that first sees 2026-06 will fail once by design; it must be documented so it is not mistaken for a bug.
+- **Expected effect:** Phase 3 (2026-01..03, one schema): no stop. Phase 5, third replay: one stop, success on rerun.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py::yellow_trips_raw`, `tests/test_transforms.py::test_standardize_keeps_new_column_when_present`; docs https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema
+- **Related:** D-22, D-24
+
+## D-30: How the pipeline is verified
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** Expectations, `private=True` and `cloudFiles` are Databricks-only (checked: `pyspark.pipelines` 4.2.1 has `table`/`materialized_view` but no `expect*`), so the pipeline file cannot run locally. The transforms can.
+- **Options considered:**
+  - (a) Unit-test all transforms with local PySpark 4.2.1 (closest PyPI release to serverless Spark 4.2.0) in CI with Java 17; validate the pipeline graph with a validate-only update before the first real update; after each update run `pipeline_report`, which checks bronze = silver + quarantine, bronze rows per month = landed rows (D-25), and the local-time hour pattern (D-26), and appends the result to `raw.pipeline_run_report` — chosen.
+  - (b) Test only on Databricks — slow feedback, spends quota on every bug.
+  - (c) Mock Spark in tests — would not catch real Spark behaviour (ANSI casts, NTZ handling, window dedup).
+- **Decision:** (a).
+- **Factors:** Most bugs caught for free; the expensive run is checked automatically, not by eye.
+- **Trade-offs accepted:** CI is slower (PySpark install + JVM start; measured locally: 39 tests in ~17 s after install). Local Spark is not Databricks Runtime; small differences are possible.
+- **Expected effect:** First Databricks update succeeds and `pipeline_report` returns `ok: true`.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `tests/test_transforms.py`, `tests/test_pipeline_checks.py`, `tests/conftest.py`, `.github/workflows/ci.yml`, `src/jobs/pipeline_report.py`, `resources/pipeline_report_job.yml`
+- **Related:** D-21, D-25, D-26

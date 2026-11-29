@@ -31,6 +31,19 @@ MANIFEST_FILE = "manifest.csv"
 # Table written by the landing inventory job (Phase 2, D-25).
 TABLE_LANDING_INVENTORY = "landing_inventory"  # in schema raw
 
+# Pipeline tables (Phase 3). Schema in the comment.
+TABLE_BRONZE_TRIPS = "yellow_trips_raw"  # bronze (streaming table, Auto Loader)
+TABLE_FLAGGED_TRIPS = "yellow_trips_flagged"  # private to the pipeline, not published
+TABLE_SILVER_TRIPS = "yellow_trips"  # silver
+TABLE_QUARANTINE = "yellow_trips_quarantine"  # silver
+TABLE_ZONES = "taxi_zones"  # silver
+TABLE_ZONE_HOUR_DEMAND = "zone_hour_demand"  # gold
+TABLE_DAILY_BOROUGH = "daily_borough_summary"  # gold
+TABLE_PIPELINE_REPORT = "pipeline_run_report"  # raw; appended by the pipeline_report job
+
+# Pipeline configuration key that carries the catalog name (set in resources/pipeline.yml).
+PIPELINE_CONF_CATALOG = "nyc_taxi.catalog"
+
 
 @dataclass(frozen=True)
 class Names:

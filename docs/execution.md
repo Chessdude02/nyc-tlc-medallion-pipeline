@@ -40,6 +40,10 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 | Create/update schemas, Volume, jobs | `databricks bundle deploy` |
 | Run the Phase 1 smoke test | `databricks bundle run smoke_import` |
 | Check landed files: sizes, SHA-256, footer row counts → `raw.landing_inventory` | `databricks bundle run landing_inventory` |
+| Check the pipeline graph without processing data | `databricks bundle run nyc_taxi_etl --validate-only` |
+| Run one pipeline update (bronze → silver → gold) | `databricks bundle run nyc_taxi_etl` |
+| Rebuild every table from scratch (re-reads all files) | `databricks bundle run nyc_taxi_etl --full-refresh-all` |
+| Count layers + run checks → `raw.pipeline_run_report` | `databricks bundle run pipeline_report` |
 
 `databricks bundle destroy` removes jobs but **cannot** remove the schemas or Volume (`prevent_destroy`, D-18), and the catalog is not managed by the bundle at all (D-23).
 
@@ -58,26 +62,33 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 ├── resources/
 │   ├── uc.yml                    # 5 schemas + Volume (D-18), prevent_destroy; catalog is NOT here (D-23)
 │   ├── smoke_job.yml             # Phase 1 smoke test job (D-19)
-│   └── landing_inventory_job.yml # Phase 2 landing inventory job (D-25)
+│   ├── landing_inventory_job.yml # Phase 2 landing inventory job (D-25)
+│   ├── pipeline.yml              # the Lakeflow pipeline nyc_taxi_etl (serverless, root_path src/) (D-28)
+│   └── pipeline_report_job.yml   # Phase 3 report job, gets the pipeline id from the bundle (D-30)
 ├── src/
 │   ├── nyc_taxi/                 # importable package, pure Python, unit-tested (D-19)
 │   │   ├── config.py             # every UC name, Volume folder and file name
 │   │   ├── landing.py            # month parsing, file facts, landing report (Phase 2)
-│   │   ├── transforms/           # (planned, Phase 3) pure transform functions
+│   │   ├── pipeline_checks.py    # post-update checks: accounting, landed counts, hour pattern (D-30)
+│   │   ├── transforms/
+│   │   │   ├── trips.py          # standardize, rules, flag/split silver vs quarantine, zones (D-26, D-27)
+│   │   │   └── gold.py           # zone_hour_demand, daily_borough_summary (D-28)
 │   │   ├── features/             # (planned, Phase 4)
 │   │   ├── training/             # (planned, Phase 4)
 │   │   └── scoring/              # (planned, Phase 5)
-│   ├── pipeline/                 # (planned, Phase 3) Lakeflow pipeline source, root_path = src/
+│   ├── pipeline/
+│   │   └── nyc_taxi_pipeline.py  # dataset definitions only (pyspark.pipelines as dp)
 │   └── jobs/
 │       ├── smoke_import.py       # Phase 1 smoke test entry point
-│       └── landing_inventory.py  # Phase 2 landing inventory entry point
+│       ├── landing_inventory.py  # Phase 2 landing inventory entry point
+│       └── pipeline_report.py    # Phase 3 report entry point
 ├── scripts/
 │   ├── create_catalog.sql        # one-time catalog creation, run in SQL editor (D-23)
 │   ├── gen_callgraph.py          # writes docs/callgraph.md (pyan3)
 │   ├── inspect_tlc_source.py     # source file footers via HTTP range requests (D-24)
 │   ├── download_tlc.ps1          # download months + zone lookup, write manifest.csv (D-25)
 │   └── upload_to_volume.ps1      # upload to landing/ or replay/ with the CLI (D-17)
-├── tests/                        # test_config.py (names + bundle YAML), test_landing.py (landing logic)
+├── tests/                        # test_config.py, test_landing.py, test_transforms.py (PySpark), test_pipeline_checks.py; conftest.py = local Spark
 ├── reports/
 │   ├── metrics.csv               # one row per real run
 │   └── tlc_source_footers.csv    # measured source rows/bytes/columns per month (D-24)
@@ -98,8 +109,16 @@ flowchart LR
     PC["Owner PC: download_tlc.ps1<br/>files + manifest.csv"] --> UP["upload_to_volume.ps1<br/>databricks fs cp"]
     UP --> VOL["Volume nyc_taxi.raw.tlc<br/>landing/yellow · replay/yellow · reference · manifest"]
     VOL --> INV["landing_inventory job → raw.landing_inventory"]
-    VOL --> BR["bronze (Phase 3)"]:::planned --> SI["silver + quarantine (Phase 3)"]:::planned
-    SI --> GO["gold.zone_hour_demand (Phase 3)"]:::planned
+    VOL --> BR["bronze.yellow_trips_raw<br/>Auto Loader streaming table"]
+    BR --> FL["yellow_trips_flagged<br/>(private MV, quarantine_reasons)"]
+    FL --> SI["silver.yellow_trips"]
+    FL --> QU["silver.yellow_trips_quarantine"]
+    VOL --> ZN["silver.taxi_zones"]
+    SI --> GO["gold.zone_hour_demand"]
+    SI --> GD["gold.daily_borough_summary"]
+    ZN --> GO
+    ZN --> GD
+    GO --> REP["pipeline_report job → raw.pipeline_run_report"]
     GO --> FE["ml features (Phase 4)"]:::planned --> TR["training + MLflow (Phase 4)"]:::planned
     TR --> RG["UC registry: champion / challenger (Phase 4-5)"]:::planned --> SC["batch scoring (Phase 5)"]:::planned
     REPLAY["replay job: move 1 month replay → landing (Phase 5)"]:::planned --> VOL
@@ -136,6 +155,28 @@ flowchart LR
 4. After this step the Volume holds 3 + 3 Parquet files, the zone lookup and the manifest; the only table is
    `raw.landing_inventory`. Nothing reads the files yet (Phase 3).
 
+## Single-run walkthrough: Phase 3 pipeline update
+
+Starting point: `landing/yellow` holds 2026-01..03 (Phase 2); no pipeline tables exist.
+
+1. `databricks bundle deploy` creates pipeline `nyc_taxi_etl` (serverless, catalog `nyc_taxi`, default schema `bronze`,
+   configuration `nyc_taxi.catalog`) and job `pipeline_report`.
+2. `databricks bundle run nyc_taxi_etl --validate-only` builds the dataset graph and checks names/types without reading data.
+3. `databricks bundle run nyc_taxi_etl` starts one triggered update:
+   - **bronze.yellow_trips_raw** (streaming table): Auto Loader picks up the 3 Parquet files not seen before
+     (checkpoint and schema location are managed by the pipeline). Columns as delivered (20) + `_rescued_data`
+     (added by Auto Loader) + `_source_file` + `_ingested_at`. Fail rule `source_file_present`.
+   - **yellow_trips_flagged** (private materialized view, not in Unity Catalog): `standardize` (snake_case, types,
+     `TIMESTAMP_NTZ`, `source_month` from the file name, `request_source` null) then `flag_trips`
+     (`quarantine_reasons`, duplicates, `is_quarantined`). `expect_all` records pass/fail counts per rule.
+   - **silver.yellow_trips**: valid rows + `pickup_date`, `pickup_hour`, `trip_duration_min`; warn rules counted.
+   - **silver.yellow_trips_quarantine**: rejected rows + `quarantine_reasons` + `primary_reason`.
+   - **silver.taxi_zones**: 265 rows from `reference/taxi_zone_lookup.csv`.
+   - **gold.zone_hour_demand**: one row per zone and local hour with ≥ 1 trip; **gold.daily_borough_summary**: one row per date and borough.
+4. `databricks bundle run pipeline_report` counts every table, splits quarantine by reason, reads the latest update's
+   duration from `event_log('<pipeline id>')`, runs `check_run`, appends one row to `raw.pipeline_run_report`,
+   prints JSON, and fails if any check fails.
+
 ## Function call graph
 
 Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
@@ -144,6 +185,10 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 - `Names.table` → `Names.schema`; `Names.volume_path` → `Names.volume_root`
 - `jobs.landing_inventory.main` → `landing.collect_file_facts` (→ `landing.sha256_of`) → `landing.build_report`
   (→ `landing.month_from_file_name`, `landing.schema_groups`); also `landing.parse_manifest_csv`, `Names.table`
+- `pipeline.nyc_taxi_pipeline.yellow_trips_flagged` → `trips.standardize` (→ `_col_or_null`) → `trips.flag_trips` (→ `_failed_rules`);
+  `yellow_trips` → `trips.valid_trips`; `yellow_trips_quarantine` → `trips.quarantined_trips`; `taxi_zones` → `trips.clean_zones`;
+  `zone_hour_demand` / `daily_borough_summary` → `gold.*`
+- `jobs.pipeline_report.main` → `pipeline_checks.check_run`; `Names.table`
 - PowerShell scripts are not in the graph (pyan3 reads Python only).
 
 ## Key functions
@@ -165,6 +210,15 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | `parse_manifest_csv` | `src/nyc_taxi/landing.py` | Read manifest written by PowerShell (handles BOM, quotes, extra columns) | CSV text | `list[ManifestRow]` |
 | `main` | `src/jobs/landing_inventory.py` | Phase 2 inventory job | `--src-root`, `--catalog` | table `raw.landing_inventory`, JSON; error on failure |
 | `main` | `scripts/inspect_tlc_source.py` | Footer facts of source files via HTTP range requests | start, end month | `reports/tlc_source_footers.csv` |
+| `standardize` | `src/nyc_taxi/transforms/trips.py` | Raw → typed snake_case columns, NTZ timestamps, `source_month`, missing columns as typed nulls | bronze DataFrame | DataFrame |
+| `flag_trips` | `src/nyc_taxi/transforms/trips.py` | Adds `quarantine_reasons` (failed `QUARANTINE_RULES` + `duplicate`) and `is_quarantined` | standardized DataFrame | DataFrame |
+| `valid_trips` | `src/nyc_taxi/transforms/trips.py` | Valid rows + `pickup_date`, `pickup_hour`, `trip_duration_min` | flagged | DataFrame |
+| `quarantined_trips` | `src/nyc_taxi/transforms/trips.py` | Rejected rows + `primary_reason` | flagged | DataFrame |
+| `clean_zones` | `src/nyc_taxi/transforms/trips.py` | Zone lookup CSV → `location_id, borough, zone, service_zone` | CSV DataFrame | DataFrame |
+| `zone_hour_demand` | `src/nyc_taxi/transforms/gold.py` | Trips per zone × local hour (observed hours only) + averages + zone names | silver, zones | DataFrame |
+| `daily_borough_summary` | `src/nyc_taxi/transforms/gold.py` | Trips and amounts per date × borough | silver, zones | DataFrame |
+| `check_run` | `src/nyc_taxi/pipeline_checks.py` | Accounting, bronze vs landed per month, quiet/busy hour check | counts | list of problems |
+| `main` | `src/jobs/pipeline_report.py` | Phase 3 report | `--src-root`, `--catalog`, `--pipeline-id` | row in `raw.pipeline_run_report`, JSON; error on failure |
 | `download_tlc.ps1` | `scripts/` | Download + verify + manifest | `-Months`, `-Service`, `-OutDir`, `-Force` | files, `manifest.csv` |
 | `upload_to_volume.ps1` | `scripts/` | Upload to landing or replay; guards against a month in both | `-Months`, `-Target`, `-Catalog`, `-DbProfile`, `-LocalDir`, `-IncludeReference`, `-Force` | files in Volume |
 
@@ -174,13 +228,20 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 |---|---|---|
 | raw files | Volume `nyc_taxi.raw.tlc`: `landing/yellow/` (Auto Loader input), `replay/yellow/` (held back, D-17), `reference/` (zone lookup) | created by bundle (Phase 1); empty |
 | raw table | `nyc_taxi.raw.landing_inventory`: one row per Parquet file (`inventory_run_utc, folder, file_name, month, bytes, rows, n_columns, columns, sha256, size_match, sha256_match`); overwritten each run | Phase 2 |
-| bronze | schema `nyc_taxi.bronze` | schema only; tables (planned, Phase 3) |
-| silver | schema `nyc_taxi.silver` | schema only; tables, expectations, quarantine (planned, Phase 3) |
-| gold | schema `nyc_taxi.gold` | schema only; `zone_hour_demand` etc. (planned, Phase 3) |
+| raw table | `nyc_taxi.raw.pipeline_run_report`: one row appended per `pipeline_report` run (`ok`, bronze/silver/quarantine rows, full JSON) | Phase 3 |
+| bronze | `bronze.yellow_trips_raw` — streaming table; key: none (raw rows); lineage `_source_file`, `_ingested_at`; fail rule `source_file_present`; Auto Loader checkpoint/schema managed by the pipeline | Phase 3 |
+| silver (private) | `yellow_trips_flagged` — materialized view, not published; `expect_all(QUARANTINE_RULES)` (warn, metrics only) | Phase 3 |
+| silver | `silver.yellow_trips` — valid trips; no natural key (TLC has no trip id), exact duplicates removed; warn rules `WARN_RULES` | Phase 3 |
+| silver | `silver.yellow_trips_quarantine` — rejected rows, `quarantine_reasons`, `primary_reason` | Phase 3 |
+| silver | `silver.taxi_zones` — key `location_id`; fail rule `location_id_present` | Phase 3 |
+| gold | `gold.zone_hour_demand` — key (`pu_location_id`, `pickup_hour`); observed hours only (D-28) | Phase 3 |
+| gold | `gold.daily_borough_summary` — key (`pickup_date`, `borough`) | Phase 3 |
 
-Known input change from Phase 2: files from 2026-06 have a 21st column `request_source` (string). It arrives with the third replay month (D-24); bronze must handle it (Phase 3).
+Invariant checked after every update: bronze rows = silver rows + quarantine rows, and bronze rows per month = landed rows per month.
 
-Known input risk from Phase 0: serverless runs in UTC with ANSI mode on; TLC timestamps are New York local time without a zone. Phase 3 decides how to read them.
+Known input change from Phase 2: files from 2026-06 have a 21st column `request_source` (string). It arrives with the third replay month (D-24); the first update that sees it stops once and succeeds on rerun (D-29). Silver already has the column (null before 2026-06).
+
+Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03-08 local 02:00–02:59 does not exist (DST).
 
 ## ML flow
 
@@ -204,6 +265,12 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | Upload interrupted | `upload failed` error | earlier files are uploaded; manifest not yet updated | run the same command again (uploaded months are skipped) |
 | Volume file differs from download | inventory JSON `problems`: size or SHA-256 differs; job fails | `raw.landing_inventory` still written with `size_match/sha256_match = false` | `upload_to_volume.ps1 … -Force` for that month, run inventory again |
 | Manifest or zone lookup missing in Volume | inventory `problems`; job fails | table still written | re-run the upload (manifest is always uploaded; zone needs `-IncludeReference`) |
+| Pipeline graph error (bad name, import error) | `--validate-only` or update fails at "initializing"/"setting up tables" | no data processed | read the error in the pipeline UI; fix code; validate again |
+| New column in a landing file (expected at 2026-06) | update fails with `UnknownFieldException` on `bronze.yellow_trips_raw` | schema updated, update stops (development mode: no auto-retry, D-29) | run the update again; it continues with the new column |
+| Fail rule broken (`source_file_present`, `location_id_present`) | update fails naming the expectation | nothing written for that dataset | inspect the source file / zone CSV; fix and rerun |
+| Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
+| Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
+| Second pipeline started | Free Edition: one active pipeline per type | start refused | stop the other pipeline update first |
 | Daily quota exceeded | runs fail to start / compute stopped | nothing runs until reset | wait for reset; data and settings are kept (docs) |
 | Call graph stale | CI step "Call graph is up to date" fails | PR shows red | `python scripts/gen_callgraph.py`, commit the result |
 
@@ -223,7 +290,13 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | `FOLDER_REPLAY_YELLOW` | `replay/yellow` | `config.py` | `landing_inventory.py`; (planned, Phase 5) replay job; same path in `upload_to_volume.ps1` |
 | `FOLDER_REFERENCE` | `reference` | `config.py` | `landing_inventory.py`; (planned, Phase 3) zone lookup |
 | `FOLDER_MANIFEST`, `MANIFEST_FILE` | `manifest`, `manifest.csv` | `config.py` | `landing_inventory.py`; written by `upload_to_volume.ps1` (path hard-coded there) |
-| `ZONE_LOOKUP_FILE` | `taxi_zone_lookup.csv` | `config.py` | `landing_inventory.py`; same name in both PowerShell scripts |
+| `ZONE_LOOKUP_FILE` | `taxi_zone_lookup.csv` | `config.py` | `landing_inventory.py`, pipeline `taxi_zones`; same name in both PowerShell scripts |
+| `TABLE_*` (bronze/flagged/silver/quarantine/zones/gold/report) | see `config.py` | `config.py` | pipeline, `pipeline_report.py` |
+| `PIPELINE_CONF_CATALOG` | `nyc_taxi.catalog` | `config.py` | pipeline reads it with `spark.conf.get`; value set in `resources/pipeline.yml` `configuration` |
+| `QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES` | 8 / 4 / 1 rules | `transforms/trips.py` | pipeline expectations, `flag_trips`, `pipeline_report` |
+| pipeline `serverless`, `continuous`, `channel` | `true`, `false`, `CURRENT` | `resources/pipeline.yml` | Lakeflow |
+| pipeline `development` | `true` (preset `pipelines_development`, D-22) | `databricks.yml` | Lakeflow: no automatic retries (D-29) |
+| job parameter `--pipeline-id` | `${resources.pipelines.nyc_taxi_etl.id}` | `resources/pipeline_report_job.yml` | `pipeline_report.py` (event log) |
 | `TABLE_LANDING_INVENTORY` | `landing_inventory` (schema `raw`) | `config.py` | `landing_inventory.py` |
 | `download_tlc.ps1 -OutDir` | `<repo>\data\tlc` | script param | download target; use a folder outside OneDrive |
 | `upload_to_volume.ps1 -Catalog`, `-DbProfile`, `-LocalDir` | `nyc_taxi`, `nyc-free`, `<repo>\data\tlc` | script params | must match `DEFAULT_CATALOG` and the CLI profile |
@@ -235,7 +308,10 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 - **A new month of data:** `.\scripts\download_tlc.ps1 -Months "YYYY-MM" -OutDir C:\tlc_data`, then
   `.\scripts\upload_to_volume.ps1 -Months "YYYY-MM" -Target landing -LocalDir C:\tlc_data` (or `-Target replay` to hold it back),
   then `databricks bundle run landing_inventory`. Check `python scripts/inspect_tlc_source.py` first for schema changes.
-- **A new gold table:** (planned, Phase 3)
+- **A new gold table:** write a pure function in `src/nyc_taxi/transforms/gold.py` with a test in `tests/test_transforms.py`;
+  add a `TABLE_*` name in `config.py`; add a `@dp.materialized_view` in `src/pipeline/nyc_taxi_pipeline.py` that calls it;
+  run `python scripts/gen_callgraph.py`; deploy; validate-only; run.
+- **A new quality rule:** add it to `QUARANTINE_RULES` or `WARN_RULES` in `transforms/trips.py` with a test; log the choice in `docs/decisions.md`.
 - **A new feature:** (planned, Phase 4)
 - **A new schema or Volume:** add it to `resources/uc.yml` (with `prevent_destroy: true`) and to `config.py`; `tests/test_config.py` will fail until both match.
 
@@ -372,3 +448,35 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Fill D-24/D-25 measured effect and `reports/metrics.csv` from the inventory run
 - [ ] Owner: merge `phase-2-landing` into `main`
 - [x] Owner: approved D-24, D-25 (2026-11-29)
+
+### Phase 3: Lakeflow pipeline bronze → silver → gold (2026-11-29)
+
+**Built:** `src/nyc_taxi/transforms/trips.py`, `src/nyc_taxi/transforms/gold.py`, `src/nyc_taxi/pipeline_checks.py`,
+`src/pipeline/nyc_taxi_pipeline.py`, `src/jobs/pipeline_report.py`, `resources/pipeline.yml`,
+`resources/pipeline_report_job.yml`; tests `tests/test_transforms.py` (local PySpark), `tests/test_pipeline_checks.py`,
+`tests/conftest.py`; CI installs Java 17 + PySpark 4.2.1. Decisions D-26 to D-30 (Proposed).
+**Files:** the above, plus `src/nyc_taxi/config.py`, `pyproject.toml`, `.github/workflows/ci.yml`, `docs/callgraph.md`,
+`docs/decisions.md`, `docs/execution.md`
+**Commit:** see `git log` for the commit that adds this section.
+
+**Key numbers:**
+- Local profiling of the real 2026-01 file in the build container (PySpark 4.2.1, **not Databricks**; used to set rules):
+  3,724,889 rows; timestamps read as `timestamp_ntz`; passenger_count null 29.21%; zero duration 1.21%; negative fare 1.06%;
+  zones 264/265 0.16%; > 24 h 35 rows; outside month 7 rows; exact duplicates 0.
+- Local preview of the full transform chain on 2026-01 (**not Databricks**): 90,976 rows (2.44%) quarantined;
+  zone_hour_demand 122,293 rows over 260 zones; quietest hour 4, busiest 18; 54 s on the build container.
+- Local checks: `ruff` passed; 39 tests passed in ~17 s.
+- Databricks pipeline runtime, row counts per layer, quarantine counts: not measured yet.
+
+**Problems and fixes:**
+- `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
+  Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
+
+**Open items:** owner approval of D-26 to D-30; first validate-only + real update + report; merge `phase-2-landing` first.
+
+**Next actions**
+- [ ] Owner: merge `phase-2-landing` into `main`
+- [ ] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — send output
+- [ ] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — send output
+- [ ] Fill D-26 to D-30 measured effects and `reports/metrics.csv` from the report
+- [ ] Owner: approve or change D-26 to D-30

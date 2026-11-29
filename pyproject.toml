@@ -17,6 +17,7 @@ dev = [
     "pyyaml==6.0.3",
     "pyan3==2.9.0",
     "pyarrow==21.0.0",  # same version as serverless environment 6
+    "pyspark==4.2.1",  # closest PyPI release to serverless Spark 4.2.0; needs Java 17
 ]
 
 [tool.setuptools.packages.find]
@@ -25,6 +26,7 @@ include = ["nyc_taxi*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["spark: needs local PySpark + Java"]
 pythonpath = ["src"]
 
 [tool.ruff]
