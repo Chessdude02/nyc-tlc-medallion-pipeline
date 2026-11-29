@@ -88,7 +88,7 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   ├── inspect_tlc_source.py     # source file footers via HTTP range requests (D-24)
 │   ├── download_tlc.ps1          # download months + zone lookup, write manifest.csv (D-25)
 │   └── upload_to_volume.ps1      # upload to landing/ or replay/ with the CLI (D-17)
-├── tests/                        # test_config.py, test_landing.py, test_transforms.py (PySpark), test_pipeline_checks.py; conftest.py = local Spark
+├── tests/                        # test_config.py, test_landing.py, test_transforms.py (PySpark), test_pipeline_checks.py, test_pipeline_definitions.py (static checks of the pipeline file); conftest.py = local Spark
 ├── reports/
 │   ├── metrics.csv               # one row per real run
 │   └── tlc_source_footers.csv    # measured source rows/bytes/columns per month (D-24)
@@ -267,6 +267,7 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | Manifest or zone lookup missing in Volume | inventory `problems`; job fails | table still written | re-run the upload (manifest is always uploaded; zone needs `-IncludeReference`) |
 | Pipeline graph error (bad name, import error) | `--validate-only` or update fails at "initializing"/"setting up tables" | no data processed | read the error in the pipeline UI; fix code; validate again |
 | New column in a landing file (expected at 2026-06) | update fails with `UnknownFieldException` on `bronze.yellow_trips_raw` | schema updated, update stops (development mode: no auto-retry, D-29) | run the update again; it continues with the new column |
+| Table feature missing (**happened 2026-11-29**) | update fails at SETTING_UP_TABLES: `DELTA_FEATURES_REQUIRE_MANUAL_ENABLEMENT … timestampNtz` | no data processed | every dataset sets `config.NTZ_TABLE_PROPERTIES` (D-31); test `test_every_dataset_enables_timestamp_ntz_feature` |
 | Fail rule broken (`source_file_present`, `location_id_present`) | update fails naming the expectation | nothing written for that dataset | inspect the source file / zone CSV; fix and rerun |
 | Report run before the first real update | `pipeline_report`: "These tables do not exist yet … Run the pipeline update first" | job fails, nothing written | `databricks bundle run nyc_taxi_etl`, then the report |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
@@ -293,6 +294,7 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | `FOLDER_MANIFEST`, `MANIFEST_FILE` | `manifest`, `manifest.csv` | `config.py` | `landing_inventory.py`; written by `upload_to_volume.ps1` (path hard-coded there) |
 | `ZONE_LOOKUP_FILE` | `taxi_zone_lookup.csv` | `config.py` | `landing_inventory.py`, pipeline `taxi_zones`; same name in both PowerShell scripts |
 | `TABLE_*` (bronze/flagged/silver/quarantine/zones/gold/report) | see `config.py` | `config.py` | pipeline, `pipeline_report.py` |
+| `NTZ_TABLE_PROPERTIES` | `{"delta.feature.timestampNtz": "supported"}` | `config.py` | `table_properties` of every pipeline dataset (D-31) |
 | `PIPELINE_CONF_CATALOG` | `nyc_taxi.catalog` | `config.py` | pipeline reads it with `spark.conf.get`; value set in `resources/pipeline.yml` `configuration` |
 | `QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES` | 8 / 4 / 1 rules | `transforms/trips.py` | pipeline expectations, `flag_trips`, `pipeline_report` |
 | pipeline `serverless`, `continuous`, `channel` | `true`, `false`, `CURRENT` | `resources/pipeline.yml` | Lakeflow |
@@ -470,19 +472,23 @@ D-06 to D-17 set to Decided per owner approval.
 - `bundle deploy` 2026-11-29: created `pipelines.nyc_taxi_etl` and `jobs.pipeline_report`.
 - `bundle run nyc_taxi_etl --validate-only` 2026-11-29: update `0b75761f` WAITING_FOR_RESOURCES 20:45:40Z → COMPLETED 20:46:13Z
   (≈33 s). The dataset graph is valid on Databricks.
+- First real update `1b7b1a4f` 2026-11-29: WAITING_FOR_RESOURCES 21:25:26Z → failed at SETTING_UP_TABLES 21:25:58Z
+  (`timestampNtz` table feature missing on `silver.yellow_trips_quarantine`); no data processed. Fixed by D-31.
 - Databricks pipeline runtime, row counts per layer, quarantine counts: not measured yet.
 
 **Problems and fixes:**
+- First real update failed: Delta needs the `timestampNtz` table feature for TIMESTAMP_NTZ columns; local tests cannot see
+  Delta table features. Added the property to all 7 datasets plus a static test (D-31).
 - `pipeline_report` was run before any real update (only validate-only had run), so the tables did not exist and it failed
   with a long stack trace. It now checks the tables exist first and says to run the pipeline update.
 - `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
   Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
 
-**Open items:** owner approval of D-26 to D-30; first validate-only + real update + report; merge `phase-2-landing` first.
+**Open items:** owner approval of D-26 to D-31; first validate-only + real update + report; merge `phase-2-landing` first.
 
 **Next actions**
 - [ ] Owner: merge `phase-2-landing` into `main`
 - [x] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — COMPLETED
 - [ ] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — send output
 - [ ] Fill D-26 to D-30 measured effects and `reports/metrics.csv` from the report
-- [ ] Owner: approve or change D-26 to D-30
+- [ ] Owner: approve or change D-26 to D-31

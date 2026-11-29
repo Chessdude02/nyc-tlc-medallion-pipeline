@@ -41,6 +41,10 @@ TABLE_ZONE_HOUR_DEMAND = "zone_hour_demand"  # gold
 TABLE_DAILY_BOROUGH = "daily_borough_summary"  # gold
 TABLE_PIPELINE_REPORT = "pipeline_run_report"  # raw; appended by the pipeline_report job
 
+# Delta needs this table feature before a table can hold TIMESTAMP_NTZ columns (D-26, D-31).
+# Applied to every pipeline table; tests/test_pipeline_definitions.py checks none is missing.
+NTZ_TABLE_PROPERTIES = {"delta.feature.timestampNtz": "supported"}
+
 # Pipeline configuration key that carries the catalog name (set in resources/pipeline.yml).
 PIPELINE_CONF_CATALOG = "nyc_taxi.catalog"
 

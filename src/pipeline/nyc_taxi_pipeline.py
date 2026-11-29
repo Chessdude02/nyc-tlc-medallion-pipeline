@@ -16,6 +16,7 @@ N = config.Names(catalog=CATALOG)
 
 # ---------- bronze ----------
 @dp.table(
+    table_properties=config.NTZ_TABLE_PROPERTIES,
     name=N.table(config.SCHEMA_BRONZE, config.TABLE_BRONZE_TRIPS),
     comment="Raw TLC yellow trips as delivered, plus _source_file and _ingested_at.",
 )
@@ -37,6 +38,7 @@ def yellow_trips_raw():
 
 # ---------- silver ----------
 @dp.materialized_view(
+    table_properties=config.NTZ_TABLE_PROPERTIES,
     name=config.TABLE_FLAGGED_TRIPS,
     private=True,
     comment="Standardized trips with quarantine_reasons; feeds silver and quarantine.",
@@ -49,6 +51,7 @@ def yellow_trips_flagged():
 
 
 @dp.materialized_view(
+    table_properties=config.NTZ_TABLE_PROPERTIES,
     name=N.table(config.SCHEMA_SILVER, config.TABLE_SILVER_TRIPS),
     comment="Valid, typed, deduplicated trips. Timestamps are New York local time (TIMESTAMP_NTZ).",
 )
@@ -58,6 +61,7 @@ def yellow_trips():
 
 
 @dp.materialized_view(
+    table_properties=config.NTZ_TABLE_PROPERTIES,
     name=N.table(config.SCHEMA_SILVER, config.TABLE_QUARANTINE),
     comment="Rejected trips with quarantine_reasons (all failed rules) and primary_reason.",
 )
@@ -66,6 +70,7 @@ def yellow_trips_quarantine():
 
 
 @dp.materialized_view(
+    table_properties=config.NTZ_TABLE_PROPERTIES,
     name=N.table(config.SCHEMA_SILVER, config.TABLE_ZONES),
     comment="TLC taxi zone lookup.",
 )
@@ -77,6 +82,7 @@ def taxi_zones():
 
 # ---------- gold ----------
 @dp.materialized_view(
+    table_properties=config.NTZ_TABLE_PROPERTIES,
     name=N.table(config.SCHEMA_GOLD, config.TABLE_ZONE_HOUR_DEMAND),
     comment="Trips per pickup zone and local hour (hours with zero trips are not rows; see D-28).",
 )
@@ -87,6 +93,7 @@ def zone_hour_demand():
 
 
 @dp.materialized_view(
+    table_properties=config.NTZ_TABLE_PROPERTIES,
     name=N.table(config.SCHEMA_GOLD, config.TABLE_DAILY_BOROUGH),
     comment="Trips, amounts, distance and duration per pickup date and borough.",
 )

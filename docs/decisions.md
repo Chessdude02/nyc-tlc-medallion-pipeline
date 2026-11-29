@@ -37,6 +37,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-28 | 2026-11-29 | Proposed | Silver and gold are materialized views; gold `zone_hour_demand` holds observed hours only (zeros filled in Phase 4) + `daily_borough_summary` | D-03, D-07, D-27 |
 | D-29 | 2026-11-29 | Proposed | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
 | D-30 | 2026-11-29 | Proposed | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
+| D-31 | 2026-11-29 | Proposed | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
 
 ---
 
@@ -449,3 +450,18 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-29, partial) Validate-only update `0b75761f` COMPLETED in ≈33 s: the pipeline file, imports and graph are valid on Databricks. Real update not measured yet.
 - **Evidence:** `tests/test_transforms.py`, `tests/test_pipeline_checks.py`, `tests/conftest.py`, `.github/workflows/ci.yml`, `src/jobs/pipeline_report.py`, `resources/pipeline_report_job.yml`
 - **Related:** D-21, D-25, D-26
+
+## D-31: Enable the Delta `timestampNtz` table feature on every pipeline table
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** First real update `1b7b1a4f` (2026-11-29) failed at SETTING_UP_TABLES on `nyc_taxi.silver.yellow_trips_quarantine`: `[DELTA_FEATURES_REQUIRE_MANUAL_ENABLEMENT] Your table schema requires manually enablement of the following table feature(s): timestampNtz.` Delta requires this feature before a table may hold `TIMESTAMP_NTZ` columns (D-26). Local Spark tests do not check Delta table features, so CI could not catch it. No data had been processed.
+- **Options considered:**
+  - (a) Set `table_properties={"delta.feature.timestampNtz": "supported"}` on all 7 pipeline datasets from one constant (`config.NTZ_TABLE_PROPERTIES`), and add a static test that fails if a dataset lacks it — chosen.
+  - (b) Only on the tables named in errors — the next update would fail on the next table (bronze and gold also hold NTZ columns); one failed update per table wastes quota.
+  - (c) Store timestamps as `TIMESTAMP` (UTC instants) — avoids the feature but reverses D-26 and reintroduces the time-zone problem.
+- **Decision:** (a). The value follows the docs: `ALTER TABLE ... SET TBLPROPERTIES ('delta.feature.timestampNtz' = 'supported')`.
+- **Factors:** One fix for all tables; a test prevents the same failure on future tables.
+- **Trade-offs accepted:** Readers of these tables need a Delta client that supports the `timestampNtz` feature (Databricks does; very old external readers may not). Applied to `daily_borough_summary` too although it has no NTZ column today, so all tables are configured the same way.
+- **Expected effect:** The next update passes SETTING_UP_TABLES.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/config.py::NTZ_TABLE_PROPERTIES`, `tests/test_pipeline_definitions.py::test_every_dataset_enables_timestamp_ntz_feature`; docs https://docs.databricks.com/aws/en/sql/language-manual/data-types/timestamp-ntz-type
+- **Related:** D-26, D-30
