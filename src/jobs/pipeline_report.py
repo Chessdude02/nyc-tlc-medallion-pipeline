@@ -42,6 +42,13 @@ def main(argv: list[str] | None = None) -> dict:
     }
     q = lambda sql: spark.sql(sql).collect()  # noqa: E731
 
+    missing = [v for v in t.values() if not spark.catalog.tableExists(v)]
+    if missing:
+        raise SystemExit(
+            "These tables do not exist yet: " + ", ".join(missing) + ". Run the pipeline update first: "
+            "`databricks bundle run nyc_taxi_etl` (a --validate-only run creates no tables)."
+        )
+
     report: dict = {"report_run_utc": datetime.now(UTC).isoformat(), "pipeline_id": args.pipeline_id}
     report["rows"] = {
         k: q(f"SELECT count(*) c FROM {v}")[0].c for k, v in t.items() if k != "landing_inventory"

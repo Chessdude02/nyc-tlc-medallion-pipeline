@@ -268,6 +268,7 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | Pipeline graph error (bad name, import error) | `--validate-only` or update fails at "initializing"/"setting up tables" | no data processed | read the error in the pipeline UI; fix code; validate again |
 | New column in a landing file (expected at 2026-06) | update fails with `UnknownFieldException` on `bronze.yellow_trips_raw` | schema updated, update stops (development mode: no auto-retry, D-29) | run the update again; it continues with the new column |
 | Fail rule broken (`source_file_present`, `location_id_present`) | update fails naming the expectation | nothing written for that dataset | inspect the source file / zone CSV; fix and rerun |
+| Report run before the first real update | `pipeline_report`: "These tables do not exist yet … Run the pipeline update first" | job fails, nothing written | `databricks bundle run nyc_taxi_etl`, then the report |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
 | Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
 | Second pipeline started | Free Edition: one active pipeline per type | start refused | stop the other pipeline update first |
@@ -466,9 +467,14 @@ D-06 to D-17 set to Decided per owner approval.
 - Local preview of the full transform chain on 2026-01 (**not Databricks**): 90,976 rows (2.44%) quarantined;
   zone_hour_demand 122,293 rows over 260 zones; quietest hour 4, busiest 18; 54 s on the build container.
 - Local checks: `ruff` passed; 39 tests passed in ~17 s.
+- `bundle deploy` 2026-11-29: created `pipelines.nyc_taxi_etl` and `jobs.pipeline_report`.
+- `bundle run nyc_taxi_etl --validate-only` 2026-11-29: update `0b75761f` WAITING_FOR_RESOURCES 20:45:40Z → COMPLETED 20:46:13Z
+  (≈33 s). The dataset graph is valid on Databricks.
 - Databricks pipeline runtime, row counts per layer, quarantine counts: not measured yet.
 
 **Problems and fixes:**
+- `pipeline_report` was run before any real update (only validate-only had run), so the tables did not exist and it failed
+  with a long stack trace. It now checks the tables exist first and says to run the pipeline update.
 - `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
   Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
 
@@ -476,7 +482,7 @@ D-06 to D-17 set to Decided per owner approval.
 
 **Next actions**
 - [ ] Owner: merge `phase-2-landing` into `main`
-- [ ] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — send output
+- [x] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — COMPLETED
 - [ ] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — send output
 - [ ] Fill D-26 to D-30 measured effects and `reports/metrics.csv` from the report
 - [ ] Owner: approve or change D-26 to D-30

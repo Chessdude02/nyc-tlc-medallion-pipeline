@@ -446,6 +446,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Most bugs caught for free; the expensive run is checked automatically, not by eye.
 - **Trade-offs accepted:** CI is slower (PySpark install + JVM start; measured locally: 39 tests in ~17 s after install). Local Spark is not Databricks Runtime; small differences are possible.
 - **Expected effect:** First Databricks update succeeds and `pipeline_report` returns `ok: true`.
-- **Actual measured effect:** not measured yet
+- **Actual measured effect:** (filled 2026-11-29, partial) Validate-only update `0b75761f` COMPLETED in ≈33 s: the pipeline file, imports and graph are valid on Databricks. Real update not measured yet.
 - **Evidence:** `tests/test_transforms.py`, `tests/test_pipeline_checks.py`, `tests/conftest.py`, `.github/workflows/ci.yml`, `src/jobs/pipeline_report.py`, `resources/pipeline_report_job.yml`
 - **Related:** D-21, D-25, D-26
