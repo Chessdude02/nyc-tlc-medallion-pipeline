@@ -30,6 +30,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-21 | 2026-11-28 | Decided | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
 | D-22 | 2026-11-28 | Decided | Bundle `dev` target uses presets (schedules paused) instead of `mode: development`, so UC names are not prefixed | D-18 |
 | D-23 | 2026-11-28 | Decided | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
+| D-24 | 2026-11-29 | Proposed | Months: history 2026-01 to 2026-03 in landing; replay 2026-04 to 2026-06 held back; scale up backwards (6 → from 2025-10, 12 → from 2025-04) | D-05, D-08, D-17 |
+| D-25 | 2026-11-29 | Proposed | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
 
 ---
 
@@ -329,3 +331,34 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-28) SQL `CREATE CATALOG IF NOT EXISTS nyc_taxi` in the SQL editor worked (owner report); the following `bundle deploy` created all 5 schemas and the Volume in it.
 - **Evidence:** `scripts/create_catalog.sql`, `resources/uc.yml`, `tests/test_config.py::test_catalog_not_managed_by_bundle`, `tests/test_config.py::test_create_catalog_script_uses_config_name`; Phase 0 run (D-14); docs https://docs.databricks.com/aws/en/storage/default-storage — (added 2026-11-28) smoke job `smoke_import` run 2026-11-28 19:22:09–19:22:49 local, TERMINATED SUCCESS, JSON `status: PASS`
 - **Related:** D-18, D-14
+
+## D-24: Which months to use
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** D-05 starts with ~3 months; D-08/D-17 hold back months for replay. Measured on 2026-11-29 by reading the Parquet footers of every yellow file from 2025-01 to 2026-09 (`scripts/inspect_tlc_source.py` → `reports/tlc_source_footers.csv`): 2026-10 onward is not published yet (HTTP 403); 2025-01 to 2026-05 share one 20-column schema; **from 2026-06 every file has a 21st column, `request_source` (string)**. Files from 2024 lack `cbd_congestion_fee` (congestion pricing started January 2025), so going before 2025-01 adds another schema.
+- **Options considered:**
+  - (a) History 2026-01, 02, 03 (landing); replay 2026-04, 05, 06 (held back) — chosen. Recent; history has one schema; the third replay month brings the real `request_source` column, so the replay tests how the pipeline handles a real schema change.
+  - (b) History 2026-04 to 06, replay 2026-07 to 09 — newest data, but the schema change sits inside the first load, so there is no "before/after" to show; the replay months all share the new schema.
+  - (c) History 2025-01 to 03, replay 2025-04 to 06 — one schema throughout, but older, and it hides a real-world problem the project should handle.
+- **Decision:** (a). Scale-up (only after approval, D-05) extends history **backwards** and keeps the replay window fixed: 6 months = 2025-10 to 2026-03; 12 months = 2025-04 to 2026-03. Both stay on the single 20-column schema.
+- **Factors:** Real schema drift during replay is a stronger story than avoiding it; backward scale-up never moves the replay months.
+- **Trade-offs accepted:** Phase 3 must design bronze for a new column (decided there). Training on January–March and testing on April–June includes a seasonal shift (spring); that is intended — the gate (D-09) has to handle it. Source files contain some trips dated outside their month; Phase 3 decides what to do with them.
+- **Expected effect (source footers, not yet landed):** history 3 files, 190,739,682 bytes, 11,077,206 rows; replay 3 files, 199,982,926 bytes, 11,759,324 rows. Scale-up sizes: 6 months 23,992,355 rows; 12 months 48,601,782 rows.
+- **Actual measured effect:** not measured yet (landed counts come from D-25)
+- **Evidence:** `reports/tlc_source_footers.csv`, `scripts/inspect_tlc_source.py`
+- **Related:** D-05, D-08, D-17
+
+## D-25: How landed files are checked and counted
+- **Date:** 2026-11-29 · **Status:** Proposed
+- **Context:** The master prompt asks for file sizes and row counts per month "from a real count". Files are downloaded on the owner's PC and uploaded with the CLI (D-17), so the count must describe what actually arrived in the Volume, not just what was downloaded.
+- **Options considered:**
+  - (a) A Databricks job (`landing_inventory`) that reads each file in the Volume: size, SHA-256, `num_rows` from the Parquet footer, columns; compares size and SHA-256 with `manifest.csv` from the download script; fails if a month is in both landing and replay; writes one row per file to `nyc_taxi.raw.landing_inventory` — chosen.
+  - (b) Count on the PC with Python — does not prove the upload is complete or uncorrupted, and needs Python on Windows.
+  - (c) Spark `count()` over the folder — same number (Spark also reads footer counts for a plain count), more compute, no per-file integrity check.
+  - (d) Wait for bronze counts in Phase 3 — mixes "what landed" with "what the pipeline ingested", so a lost file would look like a pipeline problem.
+- **Decision:** (a). Footer `num_rows` is the exact number of rows stored in each file. These are **landed** rows; the README will report rows **processed** by the pipeline (Phase 3), which may differ after cleaning.
+- **Factors:** Proves integrity end to end (PC → Volume) at almost no compute cost; counts are saved in a table, not just printed.
+- **Trade-offs accepted:** SHA-256 reads every byte (~390 MB) on serverless; runtime to be measured. The download script needs `Get-FileHash` (built into PowerShell).
+- **Expected effect:** Counts equal the source footers in `reports/tlc_source_footers.csv`; every file `size_match` and `sha256_match` true.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/jobs/landing_inventory.py`, `src/nyc_taxi/landing.py`, `resources/landing_inventory_job.yml`, `tests/test_landing.py`
+- **Related:** D-05, D-17

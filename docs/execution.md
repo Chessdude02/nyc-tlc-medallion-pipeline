@@ -17,6 +17,18 @@ Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
 | Unit tests | `pytest -q` |
 | Regenerate the call graph | `python scripts/gen_callgraph.py` |
 | Check the call graph is current (what CI runs) | `python scripts/gen_callgraph.py --check` |
+| Read row counts/columns of TLC files at the source (footers only, no full download) | `python scripts/inspect_tlc_source.py 2025-01 2026-09` → `reports/tlc_source_footers.csv` |
+
+**Data landing (Phase 2).** If scripts are blocked ("running scripts is disabled"), first run
+`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` (this window only). Keep downloads **outside OneDrive**
+by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is git-ignored).
+
+| What | Command |
+|---|---|
+| Download months + zone lookup, write manifest | `.\scripts\download_tlc.ps1 -Months "2026-01","2026-02","2026-03","2026-04","2026-05","2026-06" -OutDir C:\tlc_data` |
+| Upload history months to landing (+ zone lookup) | `.\scripts\upload_to_volume.ps1 -Months "2026-01","2026-02","2026-03" -Target landing -IncludeReference -LocalDir C:\tlc_data` |
+| Upload held-back months to replay | `.\scripts\upload_to_volume.ps1 -Months "2026-04","2026-05","2026-06" -Target replay -LocalDir C:\tlc_data` |
+| List a Volume folder (no compute) | `databricks fs ls dbfs:/Volumes/nyc_taxi/raw/tlc/landing/yellow -l -p nyc-free` |
 
 ### Databricks (CLI profile `nyc-free`, from the repo root)
 
@@ -27,6 +39,7 @@ Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
 | Show resolved resource names (no compute) | `databricks bundle summary` |
 | Create/update schemas, Volume, jobs | `databricks bundle deploy` |
 | Run the Phase 1 smoke test | `databricks bundle run smoke_import` |
+| Check landed files: sizes, SHA-256, footer row counts → `raw.landing_inventory` | `databricks bundle run landing_inventory` |
 
 `databricks bundle destroy` removes jobs but **cannot** remove the schemas or Volume (`prevent_destroy`, D-18), and the catalog is not managed by the bundle at all (D-23).
 
@@ -44,24 +57,31 @@ Needs Python 3.12 or newer (Databricks serverless runs 3.12.3).
 ├── databricks.yml                # main bundle: variables, profile, sync excludes, dev target (presets, D-22)
 ├── resources/
 │   ├── uc.yml                    # 5 schemas + Volume (D-18), prevent_destroy; catalog is NOT here (D-23)
-│   └── smoke_job.yml             # Phase 1 smoke test job (D-19)
+│   ├── smoke_job.yml             # Phase 1 smoke test job (D-19)
+│   └── landing_inventory_job.yml # Phase 2 landing inventory job (D-25)
 ├── src/
 │   ├── nyc_taxi/                 # importable package, pure Python, unit-tested (D-19)
-│   │   ├── config.py             # every UC name and Volume path
+│   │   ├── config.py             # every UC name, Volume folder and file name
+│   │   ├── landing.py            # month parsing, file facts, landing report (Phase 2)
 │   │   ├── transforms/           # (planned, Phase 3) pure transform functions
 │   │   ├── features/             # (planned, Phase 4)
 │   │   ├── training/             # (planned, Phase 4)
 │   │   └── scoring/              # (planned, Phase 5)
 │   ├── pipeline/                 # (planned, Phase 3) Lakeflow pipeline source, root_path = src/
 │   └── jobs/
-│       └── smoke_import.py       # Phase 1 smoke test entry point
+│       ├── smoke_import.py       # Phase 1 smoke test entry point
+│       └── landing_inventory.py  # Phase 2 landing inventory entry point
 ├── scripts/
 │   ├── create_catalog.sql        # one-time catalog creation, run in SQL editor (D-23)
 │   ├── gen_callgraph.py          # writes docs/callgraph.md (pyan3)
-│   ├── download_tlc.ps1          # (planned, Phase 2)
-│   └── upload_to_volume.ps1      # (planned, Phase 2)
-├── tests/test_config.py          # config + bundle YAML consistency tests
-├── reports/metrics.csv           # one row per real run (header only so far)
+│   ├── inspect_tlc_source.py     # source file footers via HTTP range requests (D-24)
+│   ├── download_tlc.ps1          # download months + zone lookup, write manifest.csv (D-25)
+│   └── upload_to_volume.ps1      # upload to landing/ or replay/ with the CLI (D-17)
+├── tests/                        # test_config.py (names + bundle YAML), test_landing.py (landing logic)
+├── reports/
+│   ├── metrics.csv               # one row per real run
+│   └── tlc_source_footers.csv    # measured source rows/bytes/columns per month (D-24)
+├── data/                         # local downloads (git-ignored; default location only)
 ├── docs/
 │   ├── decisions.md, execution.md, callgraph.md (generated), phase0_setup.md
 ├── phase0/feasibility_bundle/    # frozen Phase 0 evidence, not deployed (D-20)
@@ -75,8 +95,9 @@ Solid boxes exist; dashed boxes are planned.
 
 ```mermaid
 flowchart LR
-    PC["Owner PC: download TLC files (Phase 2)"]:::planned --> UP["CLI upload (Phase 2)"]:::planned
-    UP --> VOL["Volume nyc_taxi.raw.tlc<br/>landing/yellow · replay/yellow · reference"]
+    PC["Owner PC: download_tlc.ps1<br/>files + manifest.csv"] --> UP["upload_to_volume.ps1<br/>databricks fs cp"]
+    UP --> VOL["Volume nyc_taxi.raw.tlc<br/>landing/yellow · replay/yellow · reference · manifest"]
+    VOL --> INV["landing_inventory job → raw.landing_inventory"]
     VOL --> BR["bronze (Phase 3)"]:::planned --> SI["silver + quarantine (Phase 3)"]:::planned
     SI --> GO["gold.zone_hour_demand (Phase 3)"]:::planned
     GO --> FE["ml features (Phase 4)"]:::planned --> TR["training + MLflow (Phase 4)"]:::planned
@@ -85,7 +106,7 @@ flowchart LR
     classDef planned stroke-dasharray: 5 5
 ```
 
-## Single-run walkthrough (Phase 1: smoke test)
+## Single-run walkthrough: Phase 1 smoke test
 
 0. Once per workspace: `scripts/create_catalog.sql` in the SQL editor creates catalog `nyc_taxi` (D-23).
 1. `databricks bundle deploy` uploads the repo (minus `phase0/`, `docs/`, `tests/`, `reports/`) to
@@ -98,12 +119,32 @@ flowchart LR
 4. It prints JSON with one entry per schema (`exists: true/false`), the Volume entry count, and `status`.
    It exits with an error if anything is missing. No tables exist yet; nothing is written.
 
+## Single-run walkthrough: Phase 2 landing
+
+1. `download_tlc.ps1 -Months …` sends a HEAD request per file for its size, downloads to `<OutDir>\yellow\<file>.part`,
+   checks the size matches the server and the file starts and ends with `PAR1`, renames it, computes SHA-256, and
+   downloads `reference\taxi_zone_lookup.csv`. It writes `<OutDir>\manifest.csv` (`file_name, bytes, sha256,
+   source_url, downloaded_at_utc`), keeping rows from earlier runs. Files already present with the right size are skipped.
+2. `upload_to_volume.ps1 -Target landing …` lists `landing/yellow` and `replay/yellow` in the Volume, refuses any month
+   already in the other folder, skips months already in the target (unless `-Force`), then `databricks fs cp` each file
+   to `dbfs:/Volumes/nyc_taxi/raw/tlc/landing/yellow/`, and always uploads `manifest.csv` to `manifest/`.
+   `-IncludeReference` uploads the zone lookup to `reference/`. The same with `-Target replay` for held-back months.
+3. `databricks bundle run landing_inventory` (serverless Python task): `collect_file_facts` reads each file in
+   `landing/yellow` and `replay/yellow` (size, SHA-256, footer `num_rows`, columns); `build_report` compares with
+   `manifest.csv`, checks no month is in both folders, groups months by schema. The job counts zone lookup rows,
+   overwrites `nyc_taxi.raw.landing_inventory` (one row per file), prints JSON, and fails if any check fails.
+4. After this step the Volume holds 3 + 3 Parquet files, the zone lookup and the manifest; the only table is
+   `raw.landing_inventory`. Nothing reads the files yet (Phase 3).
+
 ## Function call graph
 
 Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 
 - `jobs.smoke_import.main` → `nyc_taxi.config.Names` → `Names.schema`, `Names.volume_root`
 - `Names.table` → `Names.schema`; `Names.volume_path` → `Names.volume_root`
+- `jobs.landing_inventory.main` → `landing.collect_file_facts` (→ `landing.sha256_of`) → `landing.build_report`
+  (→ `landing.month_from_file_name`, `landing.schema_groups`); also `landing.parse_manifest_csv`, `Names.table`
+- PowerShell scripts are not in the graph (pyan3 reads Python only).
 
 ## Key functions
 
@@ -116,15 +157,28 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | `month_file_name` | `src/nyc_taxi/config.py` | TLC file name for a month; validates month and year ≥ 2009 | year, month, service | `yellow_tripdata_YYYY-MM.parquet` |
 | `main` | `src/jobs/smoke_import.py` | Smoke test: import package, check schemas and Volume exist | `--src-root`, `--catalog` | JSON on stdout; exit error on failure |
 | `main` | `scripts/gen_callgraph.py` | Writes or checks `docs/callgraph.md` | `--check` | file / exit code |
+| `parse_month`, `month_range` | `src/nyc_taxi/landing.py` | Validate `YYYY-MM`; list months between two (inclusive) | strings | tuple / list |
+| `month_from_file_name` | `src/nyc_taxi/landing.py` | Month from a TLC file name, else `None` | file name | `YYYY-MM` / `None` |
+| `collect_file_facts` | `src/nyc_taxi/landing.py` | Size, SHA-256, footer rows, columns of each file in given folders | root path, folders | `list[FileFacts]` |
+| `build_report` | `src/nyc_taxi/landing.py` | Compare with manifest; detect month in two folders; totals; schema groups | facts, manifest rows | dict with `ok`, `problems`, `totals`, `schemas`, `files` |
+| `schema_groups` | `src/nyc_taxi/landing.py` | Group months by identical columns; added/removed vs first | facts | list of dicts |
+| `parse_manifest_csv` | `src/nyc_taxi/landing.py` | Read manifest written by PowerShell (handles BOM, quotes, extra columns) | CSV text | `list[ManifestRow]` |
+| `main` | `src/jobs/landing_inventory.py` | Phase 2 inventory job | `--src-root`, `--catalog` | table `raw.landing_inventory`, JSON; error on failure |
+| `main` | `scripts/inspect_tlc_source.py` | Footer facts of source files via HTTP range requests | start, end month | `reports/tlc_source_footers.csv` |
+| `download_tlc.ps1` | `scripts/` | Download + verify + manifest | `-Months`, `-Service`, `-OutDir`, `-Force` | files, `manifest.csv` |
+| `upload_to_volume.ps1` | `scripts/` | Upload to landing or replay; guards against a month in both | `-Months`, `-Target`, `-Catalog`, `-DbProfile`, `-LocalDir`, `-IncludeReference`, `-Force` | files in Volume |
 
 ## Data flow
 
 | Layer | Object | Status |
 |---|---|---|
 | raw files | Volume `nyc_taxi.raw.tlc`: `landing/yellow/` (Auto Loader input), `replay/yellow/` (held back, D-17), `reference/` (zone lookup) | created by bundle (Phase 1); empty |
+| raw table | `nyc_taxi.raw.landing_inventory`: one row per Parquet file (`inventory_run_utc, folder, file_name, month, bytes, rows, n_columns, columns, sha256, size_match, sha256_match`); overwritten each run | Phase 2 |
 | bronze | schema `nyc_taxi.bronze` | schema only; tables (planned, Phase 3) |
 | silver | schema `nyc_taxi.silver` | schema only; tables, expectations, quarantine (planned, Phase 3) |
 | gold | schema `nyc_taxi.gold` | schema only; `zone_hour_demand` etc. (planned, Phase 3) |
+
+Known input change from Phase 2: files from 2026-06 have a 21st column `request_source` (string). It arrives with the third replay month (D-24); bronze must handle it (Phase 3).
 
 Known input risk from Phase 0: serverless runs in UTC with ANSI mode on; TLC timestamps are New York local time without a zone. Phase 3 decides how to read them.
 
@@ -144,6 +198,12 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | `nyc_taxi` cannot be imported in the job | smoke job fails with `ModuleNotFoundError` | job run fails | check `--src-root` path in the run's parameters; D-19 option (b) as fallback |
 | Schema or Volume missing | smoke JSON shows `exists: false`; job fails | job run fails | re-run `bundle deploy`, check the error |
 | `bundle destroy` run by mistake | jobs removed | catalog, schemas, Volume and data stay (`prevent_destroy`) | `bundle deploy` again |
+| Scripts blocked by execution policy | "running scripts is disabled on this system" | script does not start | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, then run again |
+| Download incomplete or corrupt | `size mismatch` or `PAR1 marker missing` error from `download_tlc.ps1` | the `.part` file is removed / script stops | run again (complete files are skipped) |
+| Month already in the other folder | `upload_to_volume.ps1`: "A month must be in only one folder" | nothing uploaded (checks run before any upload) | remove it with `databricks fs rm dbfs:/Volumes/nyc_taxi/raw/tlc/<folder>/yellow/<file> -p nyc-free` |
+| Upload interrupted | `upload failed` error | earlier files are uploaded; manifest not yet updated | run the same command again (uploaded months are skipped) |
+| Volume file differs from download | inventory JSON `problems`: size or SHA-256 differs; job fails | `raw.landing_inventory` still written with `size_match/sha256_match = false` | `upload_to_volume.ps1 … -Force` for that month, run inventory again |
+| Manifest or zone lookup missing in Volume | inventory `problems`; job fails | table still written | re-run the upload (manifest is always uploaded; zone needs `-IncludeReference`) |
 | Daily quota exceeded | runs fail to start / compute stopped | nothing runs until reset | wait for reset; data and settings are kept (docs) |
 | Call graph stale | CI step "Call graph is up to date" fails | PR shows red | `python scripts/gen_callgraph.py`, commit the result |
 
@@ -159,14 +219,22 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | `DEFAULT_CATALOG` | `nyc_taxi` | `src/nyc_taxi/config.py` | `Names`; test checks it equals the bundle variable |
 | `SCHEMA_RAW/BRONZE/SILVER/GOLD/ML` | `raw`, `bronze`, `silver`, `gold`, `ml` | `config.py` | `Names.schema`; test checks `uc.yml` matches |
 | `RAW_VOLUME` | `tlc` | `config.py` | `Names.volume_root`; test checks `uc.yml` matches |
-| `FOLDER_LANDING_YELLOW` | `landing/yellow` | `config.py` | (planned, Phase 3) Auto Loader path |
-| `FOLDER_REPLAY_YELLOW` | `replay/yellow` | `config.py` | (planned, Phase 5) replay job |
-| `FOLDER_REFERENCE` | `reference` | `config.py` | (planned, Phase 3) zone lookup |
-| job parameter `--src-root` | `${workspace.file_path}/src` | `resources/smoke_job.yml` | `src/jobs/smoke_import.py` |
+| `FOLDER_LANDING_YELLOW` | `landing/yellow` | `config.py` | `landing_inventory.py`; (planned, Phase 3) Auto Loader path; same path in `upload_to_volume.ps1` |
+| `FOLDER_REPLAY_YELLOW` | `replay/yellow` | `config.py` | `landing_inventory.py`; (planned, Phase 5) replay job; same path in `upload_to_volume.ps1` |
+| `FOLDER_REFERENCE` | `reference` | `config.py` | `landing_inventory.py`; (planned, Phase 3) zone lookup |
+| `FOLDER_MANIFEST`, `MANIFEST_FILE` | `manifest`, `manifest.csv` | `config.py` | `landing_inventory.py`; written by `upload_to_volume.ps1` (path hard-coded there) |
+| `ZONE_LOOKUP_FILE` | `taxi_zone_lookup.csv` | `config.py` | `landing_inventory.py`; same name in both PowerShell scripts |
+| `TABLE_LANDING_INVENTORY` | `landing_inventory` (schema `raw`) | `config.py` | `landing_inventory.py` |
+| `download_tlc.ps1 -OutDir` | `<repo>\data\tlc` | script param | download target; use a folder outside OneDrive |
+| `upload_to_volume.ps1 -Catalog`, `-DbProfile`, `-LocalDir` | `nyc_taxi`, `nyc-free`, `<repo>\data\tlc` | script params | must match `DEFAULT_CATALOG` and the CLI profile |
+| job parameter `--src-root` | `${workspace.file_path}/src` | `resources/smoke_job.yml`, `resources/landing_inventory_job.yml` | job entry points |
+| bundle variable `serverless_env_version` | `6` | `databricks.yml` | also `resources/landing_inventory_job.yml` |
 
 ## How to add things
 
-- **A new month of data:** (planned, Phase 2) download with `scripts/download_tlc.ps1`, upload with `scripts/upload_to_volume.ps1`.
+- **A new month of data:** `.\scripts\download_tlc.ps1 -Months "YYYY-MM" -OutDir C:\tlc_data`, then
+  `.\scripts\upload_to_volume.ps1 -Months "YYYY-MM" -Target landing -LocalDir C:\tlc_data` (or `-Target replay` to hold it back),
+  then `databricks bundle run landing_inventory`. Check `python scripts/inspect_tlc_source.py` first for schema changes.
 - **A new gold table:** (planned, Phase 3)
 - **A new feature:** (planned, Phase 4)
 - **A new schema or Volume:** add it to `resources/uc.yml` (with `prevent_destroy: true`) and to `config.py`; `tests/test_config.py` will fail until both match.
@@ -268,3 +336,35 @@ D-06 to D-17 set to Decided per owner approval.
 - [ ] Owner: merge `phase-1-scaffold` into `main`
 - [x] Owner: approved D-18 to D-23 (2026-11-29)
 - [ ] Phase 2 after "go"
+
+### Phase 2: landing data (2026-11-29)
+
+**Built:** `scripts/download_tlc.ps1` (download, size + `PAR1` check, SHA-256 manifest); `scripts/upload_to_volume.ps1`
+(landing/replay upload with the one-folder-per-month guard); `src/nyc_taxi/landing.py` + `tests/test_landing.py`;
+`src/jobs/landing_inventory.py` + `resources/landing_inventory_job.yml` (table `raw.landing_inventory`);
+`scripts/inspect_tlc_source.py` → `reports/tlc_source_footers.csv`. Decisions D-24 (months), D-25 (how counts are made).
+**Files:** the above, plus `src/nyc_taxi/config.py`, `pyproject.toml` (pyarrow 21.0.0 dev dependency), `docs/callgraph.md`,
+`docs/decisions.md`, `docs/execution.md`
+**Commit:** see `git log` for the commit that adds this section.
+
+**Key numbers (real measurements so far):**
+- Source check from the build container, 2026-11-29 (`reports/tlc_source_footers.csv`): yellow files published up to 2026-09;
+  2026-10 returns HTTP 403. 2025-01 to 2026-05: 20 columns. 2026-06 to 2026-09: 21 columns (`request_source` added).
+- Proposed months at the source: history 2026-01..03 = 11,077,206 rows, 190,739,682 bytes; replay 2026-04..06 = 11,759,324 rows,
+  199,982,926 bytes. These are source-file footers, **not** landed counts.
+- Local checks (build container, Python 3.13): `ruff` passed; 25 tests passed; call graph up to date.
+- Download time, upload time, landed counts, inventory runtime: not measured yet.
+
+**Problems and fixes:**
+- The PowerShell scripts could not be run in the build container (installing PowerShell there was blocked), so they are
+  **untested until the owner's first run**. Written for Windows PowerShell 5.1: no PowerShell 7-only syntax; CLI calls go
+  through a helper so expected CLI errors (e.g. a folder that does not exist yet) do not stop the script.
+
+**Open items:** owner approval of D-24, D-25; first real download, upload and inventory run.
+
+**Next actions**
+- [ ] Owner: pull `phase-2-landing`, `databricks bundle deploy` (adds the `landing_inventory` job)
+- [ ] Owner: download 6 months (outside OneDrive), upload 3 to landing (+ zone lookup) and 3 to replay — send output
+- [ ] Owner: `databricks bundle run landing_inventory` — send JSON
+- [ ] Fill D-24/D-25 measured effect and `reports/metrics.csv` from the inventory run
+- [ ] Owner: approve or change D-24, D-25

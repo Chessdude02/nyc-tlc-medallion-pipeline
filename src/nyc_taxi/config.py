@@ -24,6 +24,12 @@ RAW_VOLUME = "tlc"
 FOLDER_LANDING_YELLOW = "landing/yellow"  # Auto Loader reads only this folder
 FOLDER_REPLAY_YELLOW = "replay/yellow"  # held-back months; the replay job moves one at a time
 FOLDER_REFERENCE = "reference"  # taxi zone lookup
+FOLDER_MANIFEST = "manifest"  # manifest.csv written by scripts/download_tlc.ps1 (sizes + SHA-256)
+ZONE_LOOKUP_FILE = "taxi_zone_lookup.csv"
+MANIFEST_FILE = "manifest.csv"
+
+# Table written by the landing inventory job (Phase 2, D-25).
+TABLE_LANDING_INVENTORY = "landing_inventory"  # in schema raw
 
 
 @dataclass(frozen=True)
