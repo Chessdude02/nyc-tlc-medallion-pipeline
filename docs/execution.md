@@ -353,18 +353,22 @@ D-06 to D-17 set to Decided per owner approval.
 - Proposed months at the source: history 2026-01..03 = 11,077,206 rows, 190,739,682 bytes; replay 2026-04..06 = 11,759,324 rows,
   199,982,926 bytes. These are source-file footers, **not** landed counts.
 - Local checks (build container, Python 3.13): `ruff` passed; 25 tests passed; call graph up to date.
-- Download time, upload time, landed counts, inventory runtime: not measured yet.
+- Landing inventory run 2026-11-29 (RUNNING 14:20:39 → TERMINATED SUCCESS 14:21:29 local; in-script 10.1 s): `ok: true`.
+  landing/yellow 3 files, 190,739,682 bytes, **11,077,206 rows**; replay/yellow 3 files, 199,982,926 bytes, **11,759,324 rows**;
+  every file size + SHA-256 matches the manifest; 2026-06 has 21 columns; zone lookup 265 zones. Rows in `reports/metrics.csv`.
+- Download and upload times: not measured (script output not pasted).
 
 **Problems and fixes:**
 - The PowerShell scripts could not be run in the build container (installing PowerShell there was blocked), so they are
-  **untested until the owner's first run**. Written for Windows PowerShell 5.1: no PowerShell 7-only syntax; CLI calls go
+  untested until the owner's first run. (2026-11-29) First run worked: the inventory found all 6 files intact in the right folders. Written for Windows PowerShell 5.1: no PowerShell 7-only syntax; CLI calls go
   through a helper so expected CLI errors (e.g. a folder that does not exist yet) do not stop the script.
 
-**Open items:** owner approval of D-24, D-25; first real download, upload and inventory run.
+**Open items:** owner approval of D-24, D-25.
 
 **Next actions**
-- [ ] Owner: pull `phase-2-landing`, `databricks bundle deploy` (adds the `landing_inventory` job)
-- [ ] Owner: download 6 months (outside OneDrive), upload 3 to landing (+ zone lookup) and 3 to replay — send output
-- [ ] Owner: `databricks bundle run landing_inventory` — send JSON
-- [ ] Fill D-24/D-25 measured effect and `reports/metrics.csv` from the inventory run
+- [x] Owner: pull `phase-2-landing`, `databricks bundle deploy`
+- [x] Owner: download 6 months, upload 3 to landing (+ zone lookup) and 3 to replay
+- [x] Owner: `databricks bundle run landing_inventory` — `ok: true`
+- [x] Fill D-24/D-25 measured effect and `reports/metrics.csv` from the inventory run
+- [ ] Owner: merge `phase-2-landing` into `main`
 - [ ] Owner: approve or change D-24, D-25

@@ -343,8 +343,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Real schema drift during replay is a stronger story than avoiding it; backward scale-up never moves the replay months.
 - **Trade-offs accepted:** Phase 3 must design bronze for a new column (decided there). Training on January–March and testing on April–June includes a seasonal shift (spring); that is intended — the gate (D-09) has to handle it. Source files contain some trips dated outside their month; Phase 3 decides what to do with them.
 - **Expected effect (source footers, not yet landed):** history 3 files, 190,739,682 bytes, 11,077,206 rows; replay 3 files, 199,982,926 bytes, 11,759,324 rows. Scale-up sizes: 6 months 23,992,355 rows; 12 months 48,601,782 rows.
-- **Actual measured effect:** not measured yet (landed counts come from D-25)
-- **Evidence:** `reports/tlc_source_footers.csv`, `scripts/inspect_tlc_source.py`
+- **Actual measured effect:** (filled 2026-11-29) Landed exactly as planned: landing 2026-01..03 = 3 files, 190,739,682 bytes, 11,077,206 rows; replay 2026-04..06 = 3 files, 199,982,926 bytes, 11,759,324 rows. Equal to the source footers. Inventory confirms 2026-01..05 have 20 columns and 2026-06 has 21 (`request_source`).
+- **Evidence:** `reports/tlc_source_footers.csv`, `scripts/inspect_tlc_source.py` — (added 2026-11-29) `reports/metrics.csv` run_id `landing_inventory_20261129T192047Z`; table `nyc_taxi.raw.landing_inventory`
 - **Related:** D-05, D-08, D-17
 
 ## D-25: How landed files are checked and counted
@@ -359,6 +359,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Proves integrity end to end (PC → Volume) at almost no compute cost; counts are saved in a table, not just printed.
 - **Trade-offs accepted:** SHA-256 reads every byte (~390 MB) on serverless; runtime to be measured. The download script needs `Get-FileHash` (built into PowerShell).
 - **Expected effect:** Counts equal the source footers in `reports/tlc_source_footers.csv`; every file `size_match` and `sha256_match` true.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/jobs/landing_inventory.py`, `src/nyc_taxi/landing.py`, `resources/landing_inventory_job.yml`, `tests/test_landing.py`
+- **Actual measured effect:** (filled 2026-11-29) First run `ok: true`, no problems: all 6 files `size_match` and `sha256_match` true; no month in two folders; zone lookup 12,331 bytes, 265 zones. In-script runtime 10.1 s (SHA-256 over ~390 MB included); job ≈50 s wall clock including startup.
+- **Evidence:** `src/jobs/landing_inventory.py`, `src/nyc_taxi/landing.py`, `resources/landing_inventory_job.yml`, `tests/test_landing.py` — (added 2026-11-29) `reports/metrics.csv` run_id `landing_inventory_20261129T192047Z`; table `nyc_taxi.raw.landing_inventory`
 - **Related:** D-05, D-17
