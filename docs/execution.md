@@ -719,3 +719,27 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 - [ ] Runs 2 and 3 after reviewing run 1 (run 3 = 2026-06, expect one pipeline retry for the new column)
 - [ ] Fill D-41 to D-45 measured effects and `reports/metrics.csv`
 - [ ] Owner: approve or change D-41 to D-45
+
+#### Checkpoint 2026-11-30 (paused mid-Phase 5) — resume here
+
+**Git:** `main` = phases 0–4 (PR #7 merged). `phase-5-replay` = Phase 5 code + run-1 results, **not merged**.
+**Databricks state:**
+- Volume: landing = 2026-01..04; replay = 2026-05, 2026-06.
+- `ml.replay_log`: 2026-04 `completed`. No month in status `landing` (nothing half-done).
+- Registry `nyc_taxi.ml.zone_demand_lgbm`: run 1 passed the gate, so `champion` should be the LightGBM version trained through
+  2026-04-30 — **not yet confirmed** (predictions query below not yet run).
+- `gold.demand_predictions`: forecasts for 2026-05-01..05-07 from run 1 (row count not yet confirmed).
+- Replay schedule PAUSED; no compute runs while idle.
+
+**Resume steps, in order:**
+1. `git fetch origin` then `git checkout phase-5-replay` then `git pull` (repo folder; preferably moved out of OneDrive).
+2. Confirm run 1 scoring in the SQL editor:
+   `SELECT model_version, model_type, count(*) rows, round(sum(predicted_trips)) trips, min(pickup_hour), max(pickup_hour) FROM nyc_taxi.gold.demand_predictions GROUP BY 1, 2;`
+   Expect 43,680 rows, `lightgbm_correction`, 2026-05-01 00:00 → 05-07 23:00.
+3. Run 2 (2026-05): `databricks bundle run replay_retrain`; then
+   `SELECT model, bucket, round(wape, 4) wape FROM nyc_taxi.ml.model_evaluation WHERE split = 'eval_2026-05' ORDER BY model, bucket;`
+   and `SELECT * FROM nyc_taxi.ml.replay_log ORDER BY month;`
+4. Run 3 (2026-06): same command; expect `pipeline_update` to fail once on the new `request_source` column and pass on its retry (D-29).
+5. Record runs 2–3 in D-41..D-45, `reports/metrics.csv`, this log; owner approves D-41..D-45; merge `phase-5-replay`; Phase 6.
+
+**Pending owner decisions:** approve or change D-41 to D-45.
