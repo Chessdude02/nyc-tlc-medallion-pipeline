@@ -702,7 +702,10 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 - Future scoring rows for 2026-05-01..07: 43,680 (260 × 168), no missing features.
 - Gate thresholds (2% / 1%) were set in code before this simulation ran.
 - Local checks: ruff passed; 72 tests passed.
-- Databricks replay runs: not measured yet.
+- **Databricks run 1 (2026-04)**, completed: WAPE all / busy / mid / quiet — LightGBM **0.1850 / 0.1557 / 0.3995 / 0.8426**;
+  historical mean (refit) 0.1929 / 0.1614 / 0.4282 / 0.8766; champion as deployed (HM v4) 0.1988 / 0.1667 / 0.4397 / 0.8892;
+  seasonal naive 0.2133 / 0.1773 / 0.4857 / 0.9851. Gate: +4.1% overall, −3.5% busy → promote. replay_log 05:31:44Z → 05:37:00Z.
+  Matches the local simulation to the third decimal. Champion version / scored rows not yet pasted.
 
 **Problems and fixes:**
 - Serverless auto-retries tasks by default (docs) and this cannot be switched off in bundle YAML → every replay task made safe to repeat (D-41).
@@ -711,8 +714,8 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 **Open items:** owner approval of D-41 to D-45; 3 replay runs on Databricks (2026-04, -05, -06).
 
 **Next actions**
-- [ ] Owner: `databricks bundle validate`, `databricks bundle deploy`
-- [ ] Owner: `databricks bundle run replay_retrain` — run 1 (2026-04), send output
+- [x] Owner: `databricks bundle validate`, `databricks bundle deploy`
+- [x] Owner: run 1 (2026-04) — completed; LightGBM passed the gate
 - [ ] Runs 2 and 3 after reviewing run 1 (run 3 = 2026-06, expect one pipeline retry for the new column)
 - [ ] Fill D-41 to D-45 measured effects and `reports/metrics.csv`
 - [ ] Owner: approve or change D-41 to D-45

@@ -604,8 +604,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Decision:** (a). Every downstream task reads state from tables, not from the previous task. `landing_inventory` runs again after landing, so the pipeline report's "bronze rows = landed rows" check includes the new month.
 - **Trade-offs accepted:** One more table. If the land task is retried after the log insert but before the move, it resumes correctly; a crash between `completed` and the job end is harmless.
 - **Expected effect:** 3 runs land 2026-04, -05, -06 once each; a 4th run stops with "Nothing left in replay/".
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/replay.py`, `src/jobs/replay_land.py`, `tests/test_replay.py`; docs https://docs.databricks.com/aws/en/jobs/run-serverless-jobs (retry section)
+- **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) Run 1 landed 2026-04 once; replay_log: landed 05:31:44Z, completed 05:37:00Z (≈5.3 min land→complete).
+- **Evidence:** `src/nyc_taxi/replay.py`, `src/jobs/replay_land.py`, `tests/test_replay.py`; docs https://docs.databricks.com/aws/en/jobs/run-serverless-jobs (retry section) — (added 2026-11-30) `reports/metrics.csv` run_id `replay_2026-04`
 - **Related:** D-08, D-17, D-25
 
 ## D-42: Fair monthly comparison (answers the open question from Phase 4)
@@ -615,8 +615,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Decision:** (a). Evaluation rows go to `ml.model_evaluation` with `split = eval_<month>` for `lightgbm`, `historical_mean`, `seasonal_naive`, `champion_deployed`.
 - **Trade-offs accepted:** Two fits per run (cost measured per run). The registered model is trained on one more month than the one evaluated.
 - **Expected effect:** Local simulation of 2026-04 (build container, not Databricks): LightGBM (huber, 31 leaves, 201 rounds) WAPE all 0.1849 / busy 0.1557 / mid 0.3987 / quiet 0.8420; historical mean 0.1929 / 0.1614 / 0.4282 / 0.8766; seasonal naive 0.2133 / 0.1773 / 0.4857 / 0.9851.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/training/workflow.py::backtest_month`, `src/jobs/retrain_evaluate.py`, `tests/test_training.py::test_backtest_month_trains_only_on_history`
+- **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) On 2026-04 the frozen champion (historical mean v4) scored WAPE 0.1988; the same method refit on the same history as LightGBM scored 0.1929 — a frozen champion would have made the comparison 3.0% easier for the challenger.
+- **Evidence:** `src/nyc_taxi/training/workflow.py::backtest_month`, `src/jobs/retrain_evaluate.py`, `tests/test_training.py::test_backtest_month_trains_only_on_history` — (added 2026-11-30) `reports/metrics.csv` run_id `replay_2026-04`
 - **Related:** D-40, D-43
 
 ## D-43: Promotion gate (sets X and Y of D-09)
@@ -626,8 +626,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Decision:** (a). `config.MIN_WAPE_GAIN = 0.02`, `config.MAX_BUSY_REGRESSION = 0.01`. The historical mean is the reference every month, so a LightGBM champion that stops beating it is replaced.
 - **Trade-offs accepted:** Thresholds come from one noise observation; revisit after the 3 replay runs (new entry if changed).
 - **Expected effect:** Local April simulation: gain 4.1%, busy −3.5% → promote. Not yet on Databricks.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/training/gate.py`, `tests/test_replay.py::test_gate_promotes_only_clear_wins`
+- **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) 2026-04: LightGBM 0.1850 vs refreshed historical mean 0.1929 → gain 4.1%; busy 0.1557 vs 0.1614 → −3.5% (computed from 4-dp values). Gate passes → LightGBM promoted (alias not yet confirmed from the registry).
+- **Evidence:** `src/nyc_taxi/training/gate.py`, `tests/test_replay.py::test_gate_promotes_only_clear_wins` — (added 2026-11-30) `reports/metrics.csv` run_id `replay_2026-04`
 - **Related:** D-09, D-42
 
 ## D-44: Batch scoring
@@ -648,6 +648,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Decision:** (a). Demo runs: `databricks bundle run replay_retrain`, one month per run, owner decides each run.
 - **Trade-offs accepted:** A failed task stops the chain; re-running is safe (D-41). `max_retries` on the pipeline task is a Jobs API field not listed in the bundle docs page I read; `bundle validate` will reject it if unsupported.
 - **Expected effect:** Each run takes the next month from replay to scored forecasts.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `resources/replay_job.yml`, `tests/test_config.py::test_replay_job_is_paused_and_ordered`
+- **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) Run 1 completed all 7 tasks (validate accepted `max_retries` on the pipeline task).
+- **Evidence:** `resources/replay_job.yml`, `tests/test_config.py::test_replay_job_is_paused_and_ordered` — (added 2026-11-30) `reports/metrics.csv` run_id `replay_2026-04`
 - **Related:** D-22, D-29, D-41
