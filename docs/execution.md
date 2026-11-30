@@ -499,7 +499,7 @@ D-06 to D-17 set to Decided per owner approval.
 - `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
   Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
 
-**Open items:** why gold did not wait for `taxi_zones` in update 989067dc is unexplained (mitigated by D-32 and the checks); owner approval of D-28, D-32 (D-26, D-27, D-29, D-30, D-31 approved 2026-11-30); merge `phase-2-landing`, then `phase-3-pipeline`.
+**Open items:** why gold did not wait for `taxi_zones` in update 989067dc is unexplained (mitigated by D-32 and the checks); D-26 to D-32 approved (2026-11-30). Branches `phase-2-landing` and `phase-3-pipeline` not yet merged into `main` on GitHub (checked 2026-11-30); Phase 4 is built on `phase-3-pipeline`.
 
 **Next actions**
 - [ ] Owner: merge `phase-2-landing` into `main`
@@ -509,4 +509,5 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: deploy, run the update, run the report — `ok: true`, gold correct
 - [x] Fill D-26 to D-32 measured effects and `reports/metrics.csv` from the reports
 - [x] Owner: approved D-26, D-27, D-29, D-30, D-31 (2026-11-30)
-- [ ] Owner: approve or change D-28, D-32
+- [x] Owner: approved D-28, D-32 (2026-11-30)
+- [ ] Owner: merge `phase-2-landing`, then `phase-3-pipeline`, into `main` on GitHub

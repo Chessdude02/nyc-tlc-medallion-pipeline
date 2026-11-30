@@ -34,11 +34,11 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-25 | 2026-11-29 | Decided | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
 | D-26 | 2026-11-29 | Decided | Timestamps are New York local wall-clock time stored as TIMESTAMP_NTZ; no time-zone conversion | D-27, D-30 |
 | D-27 | 2026-11-29 | Decided | Data quality: 8 quarantine rules + duplicates → quarantine table; 4 warn rules; 2 fail rules | D-26, D-28 |
-| D-28 | 2026-11-29 | Proposed | Silver and gold are materialized views; gold `zone_hour_demand` holds observed hours only (zeros filled in Phase 4) + `daily_borough_summary` | D-03, D-07, D-27 |
+| D-28 | 2026-11-29 | Decided | Silver and gold are materialized views; gold `zone_hour_demand` holds observed hours only (zeros filled in Phase 4) + `daily_borough_summary` | D-03, D-07, D-27 |
 | D-29 | 2026-11-29 | Decided | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
 | D-30 | 2026-11-29 | Decided | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
 | D-31 | 2026-11-29 | Decided | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
-| D-32 | 2026-11-30 | Proposed | Gold reads the zone lookup file directly (not `silver.taxi_zones`); report checks borough coverage and gold trips = silver rows | D-28, D-30 |
+| D-32 | 2026-11-30 | Decided | Gold reads the zone lookup file directly (not `silver.taxi_zones`); report checks borough coverage and gold trips = silver rows | D-28, D-30 |
 
 ---
 
@@ -406,7 +406,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-26, D-28
 
 ## D-28: Silver and gold are materialized views; what gold contains
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-28 and D-32 in chat)
 - **Context:** Silver needs exact deduplication across all rows, and gold needs aggregates that stay correct when a new month arrives. The pipeline runs a few times in total (initial load + replay months), not continuously.
 - **Options considered:**
   - (a) Bronze streaming table; private flagged materialized view; silver, quarantine, zones and gold as materialized views — chosen.
@@ -468,7 +468,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-26, D-30
 
 ## D-32: Gold reads the zone file directly; gold is checked against silver
-- **Date:** 2026-11-30 · **Status:** Proposed
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-28 and D-32 in chat)
 - **Context:** Update `989067dc` (2026-11-29) completed, and `pipeline_report` said `ok: true`, but every row of `gold.zone_hour_demand` had a null borough (owner query: 355,392 rows, 0 with borough) and `gold.daily_borough_summary` had 90 rows for 90 days (one null-borough row per day). Joining the stored tables afterwards matched all 355,392 rows (owner query A), so the data is fine. The event log for that update shows the gold flows starting at 21:52:15.9, before `silver.taxi_zones` finished at 21:52:52 (owner query B). Most likely gold read `taxi_zones` while it was still empty. Why the pipeline did not wait for `taxi_zones` is **not explained** by the docs I read; I am not relying on a guess about it.
 - **Options considered:**
   - (a) Gold builds its zone lookup from the 12 KB CSV in the Volume (same `clean_zones` function) instead of reading `silver.taxi_zones`, so gold cannot see an empty or half-built zone table; `silver.taxi_zones` stays as the published reference. Add report checks: every `zone_hour_demand` row has a borough; `daily_borough_summary` has at least 4 rows per day with trips; sum of `zone_hour_demand.trip_count` = silver rows — chosen.
