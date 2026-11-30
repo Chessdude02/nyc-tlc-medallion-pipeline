@@ -489,7 +489,7 @@ D-06 to D-17 set to Decided per owner approval.
 - `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
   Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
 
-**Open items:** explain the 90-row daily_borough_summary (likely null borough) and add a borough-coverage check; owner approval of D-26, D-27, D-29, D-30, D-31 (D-28 after the fix); first validate-only + real update + report; merge `phase-2-landing` first.
+**Open items:** explain the 90-row daily_borough_summary (likely null borough) and add a borough-coverage check; owner approval of D-28 (after the fix); D-26, D-27, D-29, D-30, D-31 approved 2026-11-30; first validate-only + real update + report; merge `phase-2-landing` first.
 
 **Next actions**
 - [ ] Owner: merge `phase-2-landing` into `main`
@@ -497,4 +497,5 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — ok: true (with gold anomaly)
 - [ ] Owner: run the borough diagnostic queries — send output
 - [ ] Fill D-26 to D-30 measured effects and `reports/metrics.csv` from the report
-- [ ] Owner: approve or change D-26 to D-31
+- [x] Owner: approved D-26, D-27, D-29, D-30, D-31 (2026-11-30)
+- [ ] Owner: approve or change D-28 (after the gold fix)

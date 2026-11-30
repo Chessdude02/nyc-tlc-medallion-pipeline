@@ -32,12 +32,12 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-23 | 2026-11-28 | Decided | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
 | D-24 | 2026-11-29 | Decided | Months: history 2026-01 to 2026-03 in landing; replay 2026-04 to 2026-06 held back; scale up backwards (6 → from 2025-10, 12 → from 2025-04) | D-05, D-08, D-17 |
 | D-25 | 2026-11-29 | Decided | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
-| D-26 | 2026-11-29 | Proposed | Timestamps are New York local wall-clock time stored as TIMESTAMP_NTZ; no time-zone conversion | D-27, D-30 |
-| D-27 | 2026-11-29 | Proposed | Data quality: 8 quarantine rules + duplicates → quarantine table; 4 warn rules; 2 fail rules | D-26, D-28 |
+| D-26 | 2026-11-29 | Decided | Timestamps are New York local wall-clock time stored as TIMESTAMP_NTZ; no time-zone conversion | D-27, D-30 |
+| D-27 | 2026-11-29 | Decided | Data quality: 8 quarantine rules + duplicates → quarantine table; 4 warn rules; 2 fail rules | D-26, D-28 |
 | D-28 | 2026-11-29 | Proposed | Silver and gold are materialized views; gold `zone_hour_demand` holds observed hours only (zeros filled in Phase 4) + `daily_borough_summary` | D-03, D-07, D-27 |
-| D-29 | 2026-11-29 | Proposed | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
-| D-30 | 2026-11-29 | Proposed | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
-| D-31 | 2026-11-29 | Proposed | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
+| D-29 | 2026-11-29 | Decided | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
+| D-30 | 2026-11-29 | Decided | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
+| D-31 | 2026-11-29 | Decided | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
 
 ---
 
@@ -370,7 +370,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-05, D-17
 
 ## D-26: Timestamps are New York local time, stored as TIMESTAMP_NTZ
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
 - **Context:** TLC pickup/dropoff times are New York wall-clock times with no time zone. The Parquet files store them as timestamps without a zone (`timestamp[us]`, Phase 2 footers). Serverless sessions run in UTC (Phase 0). Local PySpark 4.2.1 reads these columns as `timestamp_ntz` (measured on 2026-01). Demand depends on local hour (rush hours), so local time is what the model needs.
 - **Options considered:**
   - (a) Keep wall-clock time as `TIMESTAMP_NTZ`; `standardize()` casts explicitly so the result does not depend on how the reader inferred the type — chosen.
@@ -385,7 +385,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-27, D-30
 
 ## D-27: Data quality rules and what happens on failure
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
 - **Context:** The master prompt asks for expectations with drop vs warn vs fail, each choice logged, and a quarantine table with a reason. Rules were set after profiling the real 2026-01 file locally (3,724,889 rows; see the Phase 3 log). The documented pattern: flag rows in a private table with `expect_all` (metrics), then split into valid and quarantined.
 - **Rules and actions:**
   - **Quarantine** (row goes to `silver.yellow_trips_quarantine` with all failed rule names and `primary_reason`): `pickup_ts_present`, `dropoff_ts_present`, `positive_duration` (dropoff after pickup; 1.21% of 2026-01, zero-length records), `duration_at_most_24h`, `pickup_in_file_month` (7 rows in 2026-01), `known_pickup_zone` (IDs 1–263; 264 "Unknown" and 265 "Outside of NYC" cannot be used for zone demand; 0.16%), `distance_0_to_200_miles`, `non_negative_amounts` (fare and total ≥ 0; 1.07%, refunds/voids), plus `duplicate` (exact copy of all trip columns; later copy quarantined; 0 in 2026-01).
@@ -421,7 +421,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-03, D-07, D-27
 
 ## D-29: Bronze ingest and the 2026-06 schema change
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
 - **Context:** Bronze reads `landing/yellow` with Auto Loader. The third replay month (2026-06, D-24) adds `request_source`. Docs: with an inferred schema, Auto Loader's default `addNewColumns` adds the column, stops the stream once (`UnknownFieldException`) and continues after a restart; `rescue` never evolves and puts unknown columns in `_rescued_data` as JSON; in a pipeline the schema location is managed automatically. D-22 keeps pipelines in development mode, which does not retry failed updates automatically.
 - **Options considered:**
   - (a) Inferred schema, default `addNewColumns`, development mode; the one expected stop at 2026-06 is handled by re-running the update (Phase 5 job: one task retry) — chosen.
@@ -437,7 +437,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-22, D-24
 
 ## D-30: How the pipeline is verified
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
 - **Context:** Expectations, `private=True` and `cloudFiles` are Databricks-only (checked: `pyspark.pipelines` 4.2.1 has `table`/`materialized_view` but no `expect*`), so the pipeline file cannot run locally. The transforms can.
 - **Options considered:**
   - (a) Unit-test all transforms with local PySpark 4.2.1 (closest PyPI release to serverless Spark 4.2.0) in CI with Java 17; validate the pipeline graph with a validate-only update before the first real update; after each update run `pipeline_report`, which checks bronze = silver + quarantine, bronze rows per month = landed rows (D-25), and the local-time hour pattern (D-26), and appends the result to `raw.pipeline_run_report` — chosen.
@@ -452,7 +452,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-21, D-25, D-26
 
 ## D-31: Enable the Delta `timestampNtz` table feature on every pipeline table
-- **Date:** 2026-11-29 · **Status:** Proposed
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
 - **Context:** First real update `1b7b1a4f` (2026-11-29) failed at SETTING_UP_TABLES on `nyc_taxi.silver.yellow_trips_quarantine`: `[DELTA_FEATURES_REQUIRE_MANUAL_ENABLEMENT] Your table schema requires manually enablement of the following table feature(s): timestampNtz.` Delta requires this feature before a table may hold `TIMESTAMP_NTZ` columns (D-26). Local Spark tests do not check Delta table features, so CI could not catch it. No data had been processed.
 - **Options considered:**
   - (a) Set `table_properties={"delta.feature.timestampNtz": "supported"}` on all 7 pipeline datasets from one constant (`config.NTZ_TABLE_PROPERTIES`), and add a static test that fails if a dataset lacks it — chosen.
