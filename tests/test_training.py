@@ -80,3 +80,41 @@ def test_model_target_is_correction_to_base():
     df = pd.DataFrame({f: [1.0] for f in FEATURES} | {"pu_location_id": [3], BASE: [4.0], "trip_count": [7]})
     _, y = model.to_xy(df)
     assert list(y) == [3.0]
+
+
+def test_fit_val_split_uses_last_days_as_validation():
+    from nyc_taxi.training.splits import fit_val_split
+
+    s = fit_val_split(date(2026, 1, 1), date(2026, 3, 31))
+    assert (s.train_start, s.train_end) == (date(2026, 1, 8), date(2026, 3, 17))
+    assert (s.val_start, s.val_end) == (date(2026, 3, 18), date(2026, 3, 31))
+    assert s.test_start > s.test_end  # empty test part
+
+
+def test_backtest_month_trains_only_on_history():
+    pytest.importorskip("lightgbm")
+    from datetime import timedelta
+
+    from nyc_taxi.features.build import BASE, FEATURES
+    from nyc_taxi.training import workflow
+
+    rng = np.random.default_rng(3)
+    days = [date(2026, 1, 1) + timedelta(days=i) for i in range(70)]
+    rows = []
+    for d in days:
+        for z in (1, 2, 3):
+            for h in (8, 18):
+                dow = d.isoweekday() % 7 + 1
+                rows.append({"pickup_date": d, "pu_location_id": z, "hour_of_day": h, "day_of_week": dow})
+    df = pd.DataFrame(rows)
+    for f in FEATURES:
+        if f not in df:
+            df[f] = rng.random(len(df))
+    df[BASE] = df["pu_location_id"] * 5.0 + (df["hour_of_day"] == 18) * 3
+    df["trip_count"] = np.round(df[BASE] + rng.normal(0, 1, len(df))).clip(0)
+    eval_start, eval_end = date(2026, 3, 1), date(2026, 3, 11)
+    out = workflow.backtest_month(df, eval_start, eval_end)
+    assert out["split"].val_end == date(2026, 2, 28)  # history stops the day before the eval month
+    ev = out["eval"]
+    assert ev["pickup_date"].min() == eval_start and len(ev) == 11 * 6
+    assert {"pred_lightgbm", "pred_historical_mean", "pred_seasonal_naive", "bucket"} <= set(ev.columns)

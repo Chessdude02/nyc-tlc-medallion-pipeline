@@ -1,0 +1,64 @@
+# Phase 5 monthly replay + retraining job (D-41 to D-45). Schedule is PAUSED: run demo months by hand
+# with `databricks bundle run replay_retrain` to protect the daily quota.
+resources:
+  jobs:
+    replay_retrain:
+      name: replay_retrain
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 6 1 * ?"  # 06:00 on the 1st of each month
+        timezone_id: America/New_York
+        pause_status: PAUSED
+      tasks:
+        - task_key: land_next_month
+          spark_python_task:
+            python_file: ../src/jobs/replay_land.py
+            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}"]
+          environment_key: default
+        - task_key: landing_inventory
+          depends_on: [{task_key: land_next_month}]
+          spark_python_task:
+            python_file: ../src/jobs/landing_inventory.py
+            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}"]
+          environment_key: default
+        - task_key: pipeline_update
+          depends_on: [{task_key: landing_inventory}]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.nyc_taxi_etl.id}
+            full_refresh: false
+          max_retries: 1  # the 2026-06 file adds a column: the update stops once, then succeeds (D-29)
+          min_retry_interval_millis: 60000
+        - task_key: pipeline_report
+          depends_on: [{task_key: pipeline_update}]
+          spark_python_task:
+            python_file: ../src/jobs/pipeline_report.py
+            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}",
+                         --pipeline-id, "${resources.pipelines.nyc_taxi_etl.id}"]
+          environment_key: default
+        - task_key: build_features
+          depends_on: [{task_key: pipeline_report}]
+          spark_python_task:
+            python_file: ../src/jobs/build_features.py
+            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}"]
+          environment_key: default
+        - task_key: retrain_evaluate
+          depends_on: [{task_key: build_features}]
+          spark_python_task:
+            python_file: ../src/jobs/retrain_evaluate.py
+            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}"]
+          environment_key: ml
+        - task_key: batch_score
+          depends_on: [{task_key: retrain_evaluate}]
+          spark_python_task:
+            python_file: ../src/jobs/batch_score.py
+            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}"]
+          environment_key: ml
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_env_version}
+        - environment_key: ml
+          spec:
+            environment_version: ${var.serverless_env_version}
+            dependencies:
+              - lightgbm==4.6.0  # D-39

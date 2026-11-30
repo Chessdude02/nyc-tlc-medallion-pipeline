@@ -45,6 +45,7 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 | Rebuild every table from scratch (re-reads all files) | `databricks bundle run nyc_taxi_etl --full-refresh-all` |
 | Count layers + run checks → `raw.pipeline_run_report` | `databricks bundle run pipeline_report` |
 | Build features, train, evaluate, register (Phase 4) | `databricks bundle run train_model` |
+| Replay one held-back month: land → pipeline → retrain → promote? → score (Phase 5) | `databricks bundle run replay_retrain` |
 
 `databricks bundle destroy` removes jobs but **cannot** remove the schemas or Volume (`prevent_destroy`, D-18), and the catalog is not managed by the bundle at all (D-23).
 
@@ -66,12 +67,14 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   ├── landing_inventory_job.yml # Phase 2 landing inventory job (D-25)
 │   ├── pipeline.yml              # the Lakeflow pipeline nyc_taxi_etl (serverless, root_path src/) (D-28)
 │   ├── pipeline_report_job.yml   # Phase 3 report job, gets the pipeline id from the bundle (D-30)
-│   └── training_job.yml          # Phase 4: build_features -> train_model (lightgbm from PyPI, D-39)
+│   ├── training_job.yml          # Phase 4: build_features -> train_model (lightgbm from PyPI, D-39)
+│   └── replay_job.yml            # Phase 5: 7-task replay + retraining chain, schedule PAUSED (D-45)
 ├── src/
 │   ├── nyc_taxi/                 # importable package, pure Python, unit-tested (D-19)
 │   │   ├── config.py             # every UC name, Volume folder and file name
 │   │   ├── landing.py            # month parsing, file facts, landing report (Phase 2)
 │   │   ├── pipeline_checks.py    # post-update checks: accounting, landed counts, hour pattern (D-30)
+│   │   ├── replay.py             # plan_landing, move_file (safe to repeat) (D-41)
 │   │   ├── transforms/
 │   │   │   ├── trips.py          # standardize, rules, flag/split silver vs quarantine, zones (D-26, D-27)
 │   │   │   └── gold.py           # zone_hour_demand, daily_borough_summary (D-28)
@@ -82,12 +85,14 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   │   │   ├── splits.py         # time split (D-35)
 │   │   │   ├── metrics.py        # MAE, RMSE, WAPE, volume buckets, evaluate (D-36)
 │   │   │   ├── baselines.py      # seasonal naive, historical mean (D-36)
-│   │   │   └── model.py          # LightGBM correction model: fit / predict (D-37)
+│   │   │   ├── model.py          # LightGBM correction model: fit / predict (D-37)
+│   │   │   ├── workflow.py       # shared candidate choice + monthly backtest (D-42)
+│   │   │   └── gate.py           # promotion decision (D-43)
 │   │   ├── registry/             # registered forecasters, same input/output (D-40)
 │   │   │   ├── forecasters.py    # log_lgbm, log_historical_mean, model_input
 │   │   │   ├── lgbm_forecaster.py           # MLflow model-from-code (self-contained)
 │   │   │   └── historical_mean_forecaster.py # MLflow model-from-code (self-contained)
-│   │   └── scoring/              # (planned, Phase 5)
+│   │   └── scoring/              # placeholder package; scoring code is in jobs/batch_score.py
 │   ├── pipeline/
 │   │   └── nyc_taxi_pipeline.py  # dataset definitions only (pyspark.pipelines as dp)
 │   └── jobs/
@@ -95,7 +100,10 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │       ├── landing_inventory.py  # Phase 2 landing inventory entry point
 │       ├── pipeline_report.py    # Phase 3 report entry point
 │       ├── build_features.py     # Phase 4 task 1
-│       └── train_model.py        # Phase 4 task 2
+│       ├── train_model.py        # Phase 4 task 2
+│       ├── replay_land.py        # Phase 5 task 1
+│       ├── retrain_evaluate.py   # Phase 5 task 6
+│       └── batch_score.py        # Phase 5 task 7
 ├── scripts/
 │   ├── create_catalog.sql        # one-time catalog creation, run in SQL editor (D-23)
 │   ├── gen_callgraph.py          # writes docs/callgraph.md (pyan3)
@@ -135,8 +143,11 @@ flowchart LR
     GO --> REP["pipeline_report job → raw.pipeline_run_report"]
     GO --> FE["ml.zone_hour_features"] --> TR["train_model: baselines + LightGBM, MLflow"]
     TR --> EV["ml.model_evaluation"]
-    TR --> RG["UC model ml.zone_demand_lgbm<br/>LightGBM = challenger, historical mean = champion (D-40)"] --> SC["batch scoring (Phase 5)"]:::planned
-    REPLAY["replay job: move 1 month replay → landing (Phase 5)"]:::planned --> VOL
+    TR --> RG["UC model ml.zone_demand_lgbm<br/>aliases champion / challenger"]
+    REPLAY["replay_retrain: land 1 month replay → landing<br/>ml.replay_log"] --> VOL
+    RE["retrain_evaluate: backtest new month, gate (D-43)"] --> RG
+    FE --> RE
+    RG --> SC["batch_score → gold.demand_predictions"]
     classDef planned stroke-dasharray: 5 5
 ```
 
@@ -208,6 +219,21 @@ Starting point: `landing/yellow` holds 2026-01..03 (Phase 2); no pipeline tables
    the historical-mean forecaster is registered as another version with alias `champion` (D-40). Appends rows to
    `ml.model_evaluation`; prints JSON.
 
+## Single-run walkthrough: Phase 5 replay run
+
+`databricks bundle run replay_retrain` (state before run 1: landing = 2026-01..03, replay = 2026-04..06, champion = historical mean v4):
+1. **land_next_month**: creates `ml.replay_log` if missing; `plan_landing` → `land 2026-04`; inserts (`2026-04`, `landing`);
+   `move_file` replay → landing. If a month is still `landing` from a failed run, it resumes that month instead.
+2. **landing_inventory**: re-checks every file (now 4 in landing, 2 in replay) → `raw.landing_inventory`.
+3. **pipeline_update**: one triggered update; bronze ingests only the new file; silver/gold rebuilt. Retried once if it fails
+   (expected at 2026-06 because of the new column).
+4. **pipeline_report**: accounting + landed-count + hour + gold checks for all 4 months; stops the job on any problem.
+5. **build_features**: rebuilds `ml.zone_hour_features` for 2026-01..04.
+6. **retrain_evaluate**: backtest on 2026-04 (LightGBM + historical mean trained on 01..03; deployed champion scored as-is);
+   gate (D-43); refit the winner on 01..04 and register; aliases moved; rows `split = eval_2026-04` in `ml.model_evaluation`.
+7. **batch_score**: champion forecasts 2026-05-01 00:00 … 05-07 23:00 for every zone → `gold.demand_predictions`
+   (rows for that origin replaced); `replay_log` month set to `completed`.
+
 ## Function call graph
 
 Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
@@ -224,6 +250,10 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 - `jobs.train_model.main` → `splits.time_split`, `metrics.volume_buckets`, `model.fit` / `model.predict` (→ `model.to_xy`),
   `baselines.seasonal_naive`, `baselines.historical_mean`, `metrics.evaluate` (→ `mae`, `rmse`, `wape`),
   `forecasters.log_lgbm` / `forecasters.log_historical_mean` (→ `model_input`)
+- `jobs.replay_land.main` → `replay.plan_landing`, `replay.move_file`, `landing.month_from_file_name`, `config.month_file_name`
+- `jobs.retrain_evaluate.main` → `workflow.backtest_month` (→ `splits.fit_val_split`, `workflow.choose_candidate` → `model.fit`/`predict`,
+  `baselines.*`, `metrics.volume_buckets`), `metrics.evaluate`, `gate.promotion_decision`, `forecasters.log_lgbm` / `log_historical_mean`
+- `jobs.batch_score.main` → `build.dense_demand` → `build.with_future_hours` → `build.add_features`; `forecasters.model_input`
 - PowerShell scripts are not in the graph (pyan3 reads Python only).
 
 ## Key functions
@@ -265,6 +295,13 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | `fit`, `predict`, `to_xy` | `src/nyc_taxi/training/model.py` | Train the correction model; forecast = max(0, base + output) | DataFrames, params | Booster / array |
 | `log_lgbm`, `log_historical_mean`, `model_input` | `src/nyc_taxi/registry/forecasters.py` | Log a forecaster as an MLflow model-from-code (optionally registered) | booster or fit data, example | `ModelInfo` |
 | `LgbmForecaster.predict`, `HistoricalMeanForecaster.predict` | `src/nyc_taxi/registry/*_forecaster.py` | Loaded model: forecast trips from `FEATURES` + `base_slot_mean` | DataFrame | array |
+| `plan_landing` | `src/nyc_taxi/replay.py` | land / resume / done from replay files + log | months, log rows | dict |
+| `move_file` | `src/nyc_taxi/replay.py` | Copy → size check → rename → delete source; repairs a half-done move | src, dst | outcome string |
+| `promotion_decision` | `src/nyc_taxi/training/gate.py` | D-43 gate | WAPE by bucket (challenger, reference), thresholds | dict with `promote` |
+| `choose_candidate`, `backtest_month` | `src/nyc_taxi/training/workflow.py` | Candidate search; train on history, predict a month with LightGBM + baselines | DataFrames, dates | dict |
+| `fit_val_split` | `src/nyc_taxi/training/splits.py` | Train/val on all history (last 14 days = val) | first, last day | `Split` |
+| `with_future_hours` | `src/nyc_taxi/features/build.py` | Future grid rows with NULL trips for scoring | dense, zones, start, end, skip | DataFrame |
+| `main` | `src/jobs/replay_land.py`, `retrain_evaluate.py`, `batch_score.py` | Phase 5 tasks 1, 6, 7 | `--src-root`, `--catalog` | see walkthrough |
 | `main` | `src/jobs/build_features.py` | Phase 4 task 1 | `--src-root`, `--catalog` | `ml.zone_hour_features`, JSON |
 | `main` | `src/jobs/train_model.py` | Phase 4 task 2 | `--src-root`, `--catalog`, `--alias` | MLflow runs, UC model version, `ml.model_evaluation`, JSON |
 | `download_tlc.ps1` | `scripts/` | Download + verify + manifest | `-Months`, `-Service`, `-OutDir`, `-Force` | files, `manifest.csv` |
@@ -284,6 +321,8 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | silver | `silver.taxi_zones` — key `location_id`; fail rule `location_id_present` | Phase 3 |
 | gold | `gold.zone_hour_demand` — key (`pu_location_id`, `pickup_hour`); observed hours only (D-28); zones from the CSV (D-32) | Phase 3 |
 | gold | `gold.daily_borough_summary` — key (`pickup_date`, `borough`) | Phase 3 |
+| gold | `gold.demand_predictions` — key (`forecast_origin`, `pickup_hour`, `pu_location_id`); written by `batch_score`, not the pipeline (D-44) | Phase 5 |
+| ml | `ml.replay_log` — one row per replayed month: `month, status (landing/completed), file_name, landed_at, completed_at` (D-41) | Phase 5 |
 
 Invariants checked after every update: bronze rows = silver rows + quarantine rows; bronze rows per month = landed rows per month;
 sum of gold `trip_count` = silver rows; every gold zone-hour row has a borough; ≥ 4 boroughs per day in `daily_borough_summary`.
@@ -305,6 +344,10 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
   Versions are pyfunc models with the same input (`FEATURES` + `base_slot_mean`) and output (trips): LightGBM or historical mean (D-40).
   First run: LightGBM → `challenger`, historical mean → `champion` unless LightGBM passes the D-38 gate. Promotion gate for retraining: D-09 (Phase 5).
   Load any version with `mlflow.pyfunc.load_model("models:/nyc_taxi.ml.zone_demand_lgbm@champion")` and pass `registry.forecasters.model_input(df)`.
+- **Monthly retraining (Phase 5):** backtest on the new month with both methods trained on the same history (D-42); LightGBM becomes
+  champion only if ≥ 2% better overall and ≤ 1% worse in busy zones than the refreshed historical mean (D-43); the winner is refit on
+  all months and registered; versions tagged `model_type`, `trained_through`, `eval_wape_<month>`.
+- **Scoring:** champion forecasts the 168 hours after the last landed day → `gold.demand_predictions` (D-44).
 - **Results table:** `nyc_taxi.ml.model_evaluation` (append; one row per model × bucket per run).
 - **Environment:** Standard serverless env 6 + `lightgbm==4.6.0` from PyPI (D-39; replaces D-16).
 
@@ -337,6 +380,11 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Too few days for the split | `time_split`: "not enough days" | task fails | land more months (needs ≥ 7 + 14 + 14 + some train days) |
 | Model registration refused | `train_model` fails at `log_model(registered_model_name=...)` | MLflow run exists, no model version | read the error; check UC privileges on schema `ml` |
 | Gate fails (model not better than baselines) | JSON `gate.passed: false`; `registered.challenger` set | LightGBM = `challenger`; historical mean registered as `champion` if none exists (D-40) | expected with 3 months of data; Phase 5 retraining decides promotion |
+| Nothing left to replay | `land_next_month`: "Nothing left in replay/" | job stops at task 1 | expected after 3 runs |
+| Run failed after landing | later task fails; month stays `landing` in `ml.replay_log` | next run resumes the same month (lands nothing new) | fix the cause, run `replay_retrain` again |
+| Serverless auto-retry of a task | task output appears twice; may add an extra registry version | tasks are safe to repeat (D-41); extra versions stay as history | none needed |
+| Feature table older than the new month | `retrain_evaluate`: "feature table ends … before …" | job stops | check `pipeline_update` / `build_features` outputs |
+| No `champion` alias | `retrain_evaluate` or `batch_score` fails getting the alias | job stops | run `train_model` (Phase 4) once |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
 | Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
 | Second pipeline started | Free Edition: one active pipeline per type | start refused | stop the other pipeline update first |
@@ -372,7 +420,11 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | `CANDIDATES`, `BASE_PARAMS`, `MAX_ROUNDS`, `EARLY_STOP` | 4 candidates; lr 0.05; 2000; 50 | `training/model.py` | `train_model.py` |
 | `BUSY_SHARE`, `MID_SHARE` | 0.20, 0.30 | `training/metrics.py` | `volume_buckets` |
 | `time_split` warm-up / val / test days | 7 / 14 / 14 | `training/splits.py` | `train_model.py` |
-| task dependency | `lightgbm==4.6.0` | `resources/training_job.yml` | serverless env `ml` (D-39) |
+| task dependency | `lightgbm==4.6.0` | `resources/training_job.yml`, `resources/replay_job.yml` | serverless env `ml` (D-39) |
+| `MIN_WAPE_GAIN`, `MAX_BUSY_REGRESSION` | 0.02, 0.01 | `config.py` | `retrain_evaluate.py` gate (D-43) |
+| `TABLE_REPLAY_LOG`, `TABLE_PREDICTIONS` | `replay_log` (ml), `demand_predictions` (gold) | `config.py` | Phase 5 jobs |
+| replay schedule | `0 0 6 1 * ?`, America/New_York, **PAUSED** | `resources/replay_job.yml` | Lakeflow Jobs (D-45) |
+| pipeline task retries | `max_retries: 1`, 60 s | `resources/replay_job.yml` | Lakeflow Jobs (D-29, D-45) |
 | job parameter `--pipeline-id` | `${resources.pipelines.nyc_taxi_etl.id}` | `resources/pipeline_report_job.yml` | `pipeline_report.py` (event log) |
 | `TABLE_LANDING_INVENTORY` | `landing_inventory` (schema `raw`) | `config.py` | `landing_inventory.py` |
 | `download_tlc.ps1 -OutDir` | `<repo>\data\tlc` | script param | download target; use a folder outside OneDrive |
@@ -382,6 +434,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 
 ## How to add things
 
+- **Replay the next held-back month:** `databricks bundle run replay_retrain` (one month per run).
 - **A new month of data:** `.\scripts\download_tlc.ps1 -Months "YYYY-MM" -OutDir C:\tlc_data`, then
   `.\scripts\upload_to_volume.ps1 -Months "YYYY-MM" -Target landing -LocalDir C:\tlc_data` (or `-Target replay` to hold it back),
   then `databricks bundle run landing_inventory`. Check `python scripts/inspect_tlc_source.py` first for schema changes.
@@ -633,3 +686,33 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: `databricks bundle run train_model` — succeeded (third attempt)
 - [x] Fill D-33 to D-40 measured effects and `reports/metrics.csv`
 - [ ] Owner: merge branches; say "go" for Phase 5
+
+### Phase 5: monthly replay + retraining job (2026-11-30)
+
+**Built:** `src/nyc_taxi/replay.py`, `src/nyc_taxi/training/{workflow,gate}.py`, `fit_val_split`, `with_future_hours`;
+jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/replay_job.yml` (7 tasks, schedule PAUSED);
+`train_model.py` now uses the shared `workflow.choose_candidate`. Tests: `test_replay.py`, plus new cases in `test_training.py`,
+`test_features.py`, `test_config.py`. Decisions D-41 to D-45 (Proposed).
+**Commit:** see `git log` for the commit that adds this section.
+
+**Key numbers (local simulation, build container, real 2026-01..04 files; NOT Databricks):**
+- Feature table 2026-01..04: 748,540 rows, 260 zones.
+- Backtest on 2026-04 (trained on 01..03): LightGBM WAPE all 0.1849 / busy 0.1557 / mid 0.3987 / quiet 0.8420; historical mean
+  0.1929 / 0.1614 / 0.4282 / 0.8766; seasonal naive 0.2133 / 0.1773 / 0.4857 / 0.9851. Gate: gain 4.1%, busy −3.5% → **promote**.
+- Future scoring rows for 2026-05-01..07: 43,680 (260 × 168), no missing features.
+- Gate thresholds (2% / 1%) were set in code before this simulation ran.
+- Local checks: ruff passed; 72 tests passed.
+- Databricks replay runs: not measured yet.
+
+**Problems and fixes:**
+- Serverless auto-retries tasks by default (docs) and this cannot be switched off in bundle YAML → every replay task made safe to repeat (D-41).
+- The Phase 2 landing inventory would make the pipeline report fail after a new month lands → inventory re-runs in the job.
+
+**Open items:** owner approval of D-41 to D-45; 3 replay runs on Databricks (2026-04, -05, -06).
+
+**Next actions**
+- [ ] Owner: `databricks bundle validate`, `databricks bundle deploy`
+- [ ] Owner: `databricks bundle run replay_retrain` — run 1 (2026-04), send output
+- [ ] Runs 2 and 3 after reviewing run 1 (run 3 = 2026-06, expect one pipeline retry for the new column)
+- [ ] Fill D-41 to D-45 measured effects and `reports/metrics.csv`
+- [ ] Owner: approve or change D-41 to D-45

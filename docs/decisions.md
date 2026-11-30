@@ -47,6 +47,11 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-38 | 2026-11-30 | Decided | First champion gate: set alias `champion` only if the model beats both baselines on test WAPE overall and in the busy bucket | D-09, D-36 |
 | D-39 | 2026-11-30 | Decided | Training task installs `lightgbm==4.6.0` from PyPI on the Standard serverless environment (replaces D-16) | D-16, D-19 |
 | D-40 | 2026-11-30 | Decided | Option A: historical mean is the first `champion`; LightGBM is `challenger`; both are pyfunc versions of one UC model that return trips | D-09, D-37, D-38 |
+| D-41 | 2026-11-30 | Proposed | Replay mechanics: `ml.replay_log`; land the earliest held-back month; log before moving; resume unfinished months; re-run the landing inventory every time | D-08, D-17, D-25 |
+| D-42 | 2026-11-30 | Proposed | Fair monthly comparison: LightGBM and the historical mean are both trained on all months before the new month and scored on the whole new month; the winner is refit on everything for scoring | D-40, D-43 |
+| D-43 | 2026-11-30 | Proposed | Promotion gate (sets X and Y of D-09): LightGBM becomes champion only if overall WAPE ≥ 2% better than the refreshed historical mean and busy-bucket WAPE ≤ 1% worse; otherwise the refreshed historical mean is champion | D-09, D-42 |
+| D-44 | 2026-11-30 | Proposed | Batch scoring: the champion forecasts the 168 hours after the last landed day into `gold.demand_predictions`; rows for the same forecast origin are replaced | D-33, D-40 |
+| D-45 | 2026-11-30 | Proposed | Job `replay_retrain`: 7 tasks in a chain, monthly schedule PAUSED, pipeline task retried once (schema change), one run at a time | D-22, D-29, D-41 |
 
 ---
 
@@ -591,3 +596,58 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-30, Databricks) Model `nyc_taxi.ml.zone_demand_lgbm`: version 3 (LightGBM) = `challenger`, version 4 (historical mean) = `champion`. Versions 1–2 come from the failed run 813100681746649 (its task output appeared twice, so most likely two attempts each registered a LightGBM version before failing; not verified).
 - **Evidence:** `src/nyc_taxi/registry/`, `src/jobs/train_model.py` (step 4), `tests/test_registry.py::test_lgbm_roundtrip`, `::test_historical_mean_roundtrip` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-09, D-37, D-38
+
+## D-41: Replay mechanics
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** D-17 holds 2026-04..06 in `replay/yellow`; each run must land exactly one month. Docs (2026-11-30): serverless jobs retry failed tasks automatically by default ("auto-optimization"); turning it off is shown only in the UI, and no bundle setting for it is documented. Phase 4 saw this: one failed run left two registry versions. A naive "move the next file" task could land two months if retried.
+- **Options considered:** (a) A small Delta table `nyc_taxi.ml.replay_log` (month, status, file, timestamps). The land task: if a month is in status `landing` → resume it (land nothing new); else land the earliest month in `replay/`. It writes the log row **before** moving the file; the move copies to a temp name, checks size, renames, then deletes the source, and finishes a half-done move on retry. The last task sets `completed` — chosen. (b) Rely on job task values to pass the month — `dbutils.jobs.taskValues` internals are listed as unsupported on serverless environment 6, and state would not survive a re-run. (c) Disable retries — only possible in the UI, not in code.
+- **Decision:** (a). Every downstream task reads state from tables, not from the previous task. `landing_inventory` runs again after landing, so the pipeline report's "bronze rows = landed rows" check includes the new month.
+- **Trade-offs accepted:** One more table. If the land task is retried after the log insert but before the move, it resumes correctly; a crash between `completed` and the job end is harmless.
+- **Expected effect:** 3 runs land 2026-04, -05, -06 once each; a 4th run stops with "Nothing left in replay/".
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/replay.py`, `src/jobs/replay_land.py`, `tests/test_replay.py`; docs https://docs.databricks.com/aws/en/jobs/run-serverless-jobs (retry section)
+- **Related:** D-08, D-17, D-25
+
+## D-42: Fair monthly comparison (answers the open question from Phase 4)
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** If the champion stays frozen while the challenger retrains on newer data, every comparison favours the challenger.
+- **Options considered:** (a) Each run trains **both** methods on all months before the new month (LightGBM: candidate choice on the last 14 days of history, refit on all history; historical mean: refit on the same history), forecasts the whole new month, and also scores the deployed champion as-is for information. The method that wins under D-43 is then refit on all months including the new one and registered for scoring — chosen. (b) Frozen champion vs fresh challenger — biased toward the challenger. (c) Compare on validation days only — 14 days, noisier than a full month.
+- **Decision:** (a). Evaluation rows go to `ml.model_evaluation` with `split = eval_<month>` for `lightgbm`, `historical_mean`, `seasonal_naive`, `champion_deployed`.
+- **Trade-offs accepted:** Two fits per run (cost measured per run). The registered model is trained on one more month than the one evaluated.
+- **Expected effect:** Local simulation of 2026-04 (build container, not Databricks): LightGBM (huber, 31 leaves, 201 rounds) WAPE all 0.1849 / busy 0.1557 / mid 0.3987 / quiet 0.8420; historical mean 0.1929 / 0.1614 / 0.4282 / 0.8766; seasonal naive 0.2133 / 0.1773 / 0.4857 / 0.9851.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/training/workflow.py::backtest_month`, `src/jobs/retrain_evaluate.py`, `tests/test_training.py::test_backtest_month_trains_only_on_history`
+- **Related:** D-40, D-43
+
+## D-43: Promotion gate (sets X and Y of D-09)
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** D-09 left X and Y "to be set from observed run-to-run noise". Observed: the same Phase 4 setup gave test WAPE 0.1949 locally and 0.1977 on Databricks (1.4% relative). The reference is the historical mean refit on the same history (D-42), so the gate measures the model, not data freshness. X and Y were set in code before the April simulation was run.
+- **Options considered:** (a) Promote LightGBM to `champion` only if overall WAPE gain ≥ 2% relative (above the 1.4% noise) **and** busy-bucket WAPE is at most 1% relative worse; otherwise register the refreshed historical mean as `champion` and LightGBM as `challenger` — chosen. (b) Any improvement — noise alone could flip the champion. (c) 5% gain — would likely never promote at this data size.
+- **Decision:** (a). `config.MIN_WAPE_GAIN = 0.02`, `config.MAX_BUSY_REGRESSION = 0.01`. The historical mean is the reference every month, so a LightGBM champion that stops beating it is replaced.
+- **Trade-offs accepted:** Thresholds come from one noise observation; revisit after the 3 replay runs (new entry if changed).
+- **Expected effect:** Local April simulation: gain 4.1%, busy −3.5% → promote. Not yet on Databricks.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/training/gate.py`, `tests/test_replay.py::test_gate_promotes_only_clear_wins`
+- **Related:** D-09, D-42
+
+## D-44: Batch scoring
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Master prompt: batch-score the next period with the champion into `gold.demand_predictions`; no serving endpoints on Free Edition for this (D-01).
+- **Options considered:** (a) Forecast the 168 hours after the last landed day (the 7-day horizon, D-33) for every zone, by adding future rows with `trip_count` NULL to the grid so window features use only real history; load `models:/nyc_taxi.ml.zone_demand_lgbm@champion` as pyfunc; write `forecast_origin, pickup_hour, pu_location_id, predicted_trips, model_version, model_type, scored_at`; delete rows with the same `forecast_origin` first (safe retry); then mark the month `completed` — chosen. (b) Score the whole next month — would need features newer than 7 days (leakage). (c) Serving endpoint — not needed for batch, limited on Free Edition.
+- **Decision:** (a). Each forecast week is the first week of the next replay month, so the next run brings its actuals (monitoring, Phase 6).
+- **Trade-offs accepted:** The table is written by a job, not the pipeline; a pipeline full refresh does not touch it.
+- **Expected effect:** 260 zones × 168 h = 43,680 rows per run (local check: 43,680 rows, no missing base or lag).
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/jobs/batch_score.py`, `src/nyc_taxi/features/build.py::with_future_hours`, `tests/test_features.py::test_future_rows_are_null_and_get_week_old_lags`
+- **Related:** D-33, D-40
+
+## D-45: The replay job
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Master prompt: land → pipeline → retrain → evaluate/promote → score, schedule paused by default. Free Edition: max 5 concurrent tasks, one pipeline.
+- **Options considered:** (a) One job `replay_retrain` with 7 tasks in a strict chain: `land_next_month` → `landing_inventory` → `pipeline_update` (pipeline task, `max_retries: 1`, 60 s apart, for the 2026-06 schema change, D-29) → `pipeline_report` (stops the job if checks fail) → `build_features` → `retrain_evaluate` → `batch_score`; quartz schedule 06:00 on the 1st (America/New_York), `pause_status: PAUSED`; `max_concurrent_runs: 1` — chosen. (b) Separate jobs per step — more to trigger by hand; no single run to show. (c) Unpaused schedule — would spend quota without asking.
+- **Decision:** (a). Demo runs: `databricks bundle run replay_retrain`, one month per run, owner decides each run.
+- **Trade-offs accepted:** A failed task stops the chain; re-running is safe (D-41). `max_retries` on the pipeline task is a Jobs API field not listed in the bundle docs page I read; `bundle validate` will reject it if unsupported.
+- **Expected effect:** Each run takes the next month from replay to scored forecasts.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `resources/replay_job.yml`, `tests/test_config.py::test_replay_job_is_paused_and_ordered`
+- **Related:** D-22, D-29, D-41

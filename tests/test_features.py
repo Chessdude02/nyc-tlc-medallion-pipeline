@@ -63,3 +63,18 @@ def test_lag_over_dst_gap_uses_clock_hours(spark):
     f = {r.pickup_hour: r for r in build.add_features(d, []).collect()}
     assert f[gap + timedelta(hours=168)].lag_168 is None
     assert f[gap + timedelta(hours=169)].lag_168 == 1.0
+
+
+def test_future_rows_are_null_and_get_week_old_lags(spark):
+    start = datetime(2026, 1, 1)
+    hist_end = start + timedelta(hours=24 * 14 - 1)
+    g = gold(spark, [(5, start + timedelta(hours=i), 2) for i in range(24 * 14)])
+    dense = build.dense_demand(g, [5], start, hist_end, [])
+    fut_start, fut_end = hist_end + timedelta(hours=1), hist_end + timedelta(hours=168)
+    full = build.with_future_hours(dense, [5], fut_start, fut_end, [])
+    rows = {r.pickup_hour: r for r in build.add_features(full, []).collect()}
+    assert len(rows) == 24 * 14 + 168
+    last = rows[fut_end]
+    assert last.trip_count is None
+    assert last.lag_168 == 2.0  # comes from history, not from other future rows
+    assert last.base_slot_mean == 2.0 and last.slot_weeks_lag168 == 2

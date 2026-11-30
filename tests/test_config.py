@@ -97,3 +97,14 @@ def test_dev_target_does_not_rename_resources():
     presets = dev["presets"]
     assert presets["trigger_pause_status"] == "PAUSED"
     assert not presets.get("name_prefix")
+
+
+def test_replay_job_is_paused_and_ordered():
+    job = load_yaml("resources/replay_job.yml")["resources"]["jobs"]["replay_retrain"]
+    assert job["schedule"]["pause_status"] == "PAUSED"
+    assert job["max_concurrent_runs"] == 1
+    keys = [t["task_key"] for t in job["tasks"]]
+    assert keys == ["land_next_month", "landing_inventory", "pipeline_update", "pipeline_report",
+                    "build_features", "retrain_evaluate", "batch_score"]
+    for prev, task in zip(job["tasks"], job["tasks"][1:], strict=False):
+        assert task["depends_on"] == [{"task_key": prev["task_key"]}]
