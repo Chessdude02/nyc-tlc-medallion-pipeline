@@ -116,8 +116,8 @@ flowchart LR
     VOL --> ZN["silver.taxi_zones"]
     SI --> GO["gold.zone_hour_demand"]
     SI --> GD["gold.daily_borough_summary"]
-    ZN --> GO
-    ZN --> GD
+    VOL --> GO
+    VOL --> GD
     GO --> REP["pipeline_report job → raw.pipeline_run_report"]
     GO --> FE["ml features (Phase 4)"]:::planned --> TR["training + MLflow (Phase 4)"]:::planned
     TR --> RG["UC registry: champion / challenger (Phase 4-5)"]:::planned --> SC["batch scoring (Phase 5)"]:::planned
@@ -173,8 +173,10 @@ Starting point: `landing/yellow` holds 2026-01..03 (Phase 2); no pipeline tables
    - **silver.yellow_trips_quarantine**: rejected rows + `quarantine_reasons` + `primary_reason`.
    - **silver.taxi_zones**: 265 rows from `reference/taxi_zone_lookup.csv`.
    - **gold.zone_hour_demand**: one row per zone and local hour with ≥ 1 trip; **gold.daily_borough_summary**: one row per date and borough.
+     Both read the zone lookup **straight from the CSV** (`_zones_from_file`), not from `silver.taxi_zones` (D-32).
 4. `databricks bundle run pipeline_report` counts every table, splits quarantine by reason, reads the latest update's
-   duration from `event_log('<pipeline id>')`, runs `check_run`, appends one row to `raw.pipeline_run_report`,
+   duration from `event_log('<pipeline id>')`, runs `check_run` (accounting, landed counts, hour pattern, every gold row has a
+   borough, ≥ 4 boroughs per day, gold trip sum = silver rows), appends one row to `raw.pipeline_run_report`,
    prints JSON, and fails if any check fails.
 
 ## Function call graph
@@ -187,7 +189,7 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
   (→ `landing.month_from_file_name`, `landing.schema_groups`); also `landing.parse_manifest_csv`, `Names.table`
 - `pipeline.nyc_taxi_pipeline.yellow_trips_flagged` → `trips.standardize` (→ `_col_or_null`) → `trips.flag_trips` (→ `_failed_rules`);
   `yellow_trips` → `trips.valid_trips`; `yellow_trips_quarantine` → `trips.quarantined_trips`; `taxi_zones` → `trips.clean_zones`;
-  `zone_hour_demand` / `daily_borough_summary` → `gold.*`
+  `zone_hour_demand` / `daily_borough_summary` → `_zones_from_file` (→ `trips.clean_zones`) and `gold.*`
 - `jobs.pipeline_report.main` → `pipeline_checks.check_run`; `Names.table`
 - PowerShell scripts are not in the graph (pyan3 reads Python only).
 
@@ -217,7 +219,8 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | `clean_zones` | `src/nyc_taxi/transforms/trips.py` | Zone lookup CSV → `location_id, borough, zone, service_zone` | CSV DataFrame | DataFrame |
 | `zone_hour_demand` | `src/nyc_taxi/transforms/gold.py` | Trips per zone × local hour (observed hours only) + averages + zone names | silver, zones | DataFrame |
 | `daily_borough_summary` | `src/nyc_taxi/transforms/gold.py` | Trips and amounts per date × borough | silver, zones | DataFrame |
-| `check_run` | `src/nyc_taxi/pipeline_checks.py` | Accounting, bronze vs landed per month, quiet/busy hour check | counts | list of problems |
+| `check_run` | `src/nyc_taxi/pipeline_checks.py` | Accounting, bronze vs landed per month, quiet/busy hour, gold borough coverage, gold trip sum = silver | counts | list of problems |
+| `_zones_from_file` | `src/pipeline/nyc_taxi_pipeline.py` | Zone lookup from the Volume CSV for `taxi_zones` and both gold tables (D-32) | — | DataFrame |
 | `main` | `src/jobs/pipeline_report.py` | Phase 3 report | `--src-root`, `--catalog`, `--pipeline-id` | row in `raw.pipeline_run_report`, JSON; error on failure |
 | `download_tlc.ps1` | `scripts/` | Download + verify + manifest | `-Months`, `-Service`, `-OutDir`, `-Force` | files, `manifest.csv` |
 | `upload_to_volume.ps1` | `scripts/` | Upload to landing or replay; guards against a month in both | `-Months`, `-Target`, `-Catalog`, `-DbProfile`, `-LocalDir`, `-IncludeReference`, `-Force` | files in Volume |
@@ -234,10 +237,11 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | silver | `silver.yellow_trips` — valid trips; no natural key (TLC has no trip id), exact duplicates removed; warn rules `WARN_RULES` | Phase 3 |
 | silver | `silver.yellow_trips_quarantine` — rejected rows, `quarantine_reasons`, `primary_reason` | Phase 3 |
 | silver | `silver.taxi_zones` — key `location_id`; fail rule `location_id_present` | Phase 3 |
-| gold | `gold.zone_hour_demand` — key (`pu_location_id`, `pickup_hour`); observed hours only (D-28) | Phase 3 |
+| gold | `gold.zone_hour_demand` — key (`pu_location_id`, `pickup_hour`); observed hours only (D-28); zones from the CSV (D-32) | Phase 3 |
 | gold | `gold.daily_borough_summary` — key (`pickup_date`, `borough`) | Phase 3 |
 
-Invariant checked after every update: bronze rows = silver rows + quarantine rows, and bronze rows per month = landed rows per month.
+Invariants checked after every update: bronze rows = silver rows + quarantine rows; bronze rows per month = landed rows per month;
+sum of gold `trip_count` = silver rows; every gold zone-hour row has a borough; ≥ 4 boroughs per day in `daily_borough_summary`.
 
 Known input change from Phase 2: files from 2026-06 have a 21st column `request_source` (string). It arrives with the third replay month (D-24); the first update that sees it stops once and succeeds on rerun (D-29). Silver already has the column (null before 2026-06).
 
@@ -270,6 +274,7 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | Table feature missing (**happened 2026-11-29**) | update fails at SETTING_UP_TABLES: `DELTA_FEATURES_REQUIRE_MANUAL_ENABLEMENT … timestampNtz` | no data processed | every dataset sets `config.NTZ_TABLE_PROPERTIES` (D-31); test `test_every_dataset_enables_timestamp_ntz_feature` |
 | Fail rule broken (`source_file_present`, `location_id_present`) | update fails naming the expectation | nothing written for that dataset | inspect the source file / zone CSV; fix and rerun |
 | Report run before the first real update | `pipeline_report`: "These tables do not exist yet … Run the pipeline update first" | job fails, nothing written | `databricks bundle run nyc_taxi_etl`, then the report |
+| Gold built from an unfinished input (**happened 2026-11-29**, update 989067dc) | all boroughs null; daily_borough_summary one row per day; report said ok (checks missing then) | wrong gold, no error | gold reads zones from the CSV (D-32); report now fails on null boroughs, < 4 boroughs/day, or gold trips ≠ silver rows |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
 | Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
 | Second pipeline started | Free Edition: one active pipeline per type | start refused | stop the other pipeline update first |
@@ -479,7 +484,9 @@ D-06 to D-17 set to Decided per owner approval.
   bronze per month = landed per month (3,724,889 / 3,399,866 / 3,952,451); zones 265; zone_hour_demand 355,392;
   quietest hour 4, busiest 18; `pickup_ts` type `timestamp_ntz`. Rows in `reports/metrics.csv` (run_id `pipeline_update_989067dc`).
 - **Anomaly:** `gold.daily_borough_summary` = 90 rows (one per day). Expected about 5–6 per day (local 2026-01 preview: 186 rows
-  for 31 days). Suspected cause: zone join matched nothing (null borough). Not yet explained; diagnosis in progress.
+  for 31 days). Diagnosis (owner SQL, 2026-11-30): all 355,392 zone_hour rows had null borough; joining the stored tables later
+  matched all 355,392 → data fine; event log: gold flows started 21:52:15.9, before `taxi_zones` finished 21:52:52.
+  Fix D-32: gold reads the zone CSV directly; new report checks. Why the pipeline did not wait for `taxi_zones`: not explained.
 
 **Problems and fixes:**
 - First real update failed: Delta needs the `timestampNtz` table feature for TIMESTAMP_NTZ columns; local tests cannot see
@@ -489,13 +496,14 @@ D-06 to D-17 set to Decided per owner approval.
 - `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
   Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
 
-**Open items:** explain the 90-row daily_borough_summary (likely null borough) and add a borough-coverage check; owner approval of D-28 (after the fix); D-26, D-27, D-29, D-30, D-31 approved 2026-11-30; first validate-only + real update + report; merge `phase-2-landing` first.
+**Open items:** rerun with D-32 and confirm gold; explain why gold did not wait for `taxi_zones` (unexplained); owner approval of D-28 (after the fix); D-26, D-27, D-29, D-30, D-31 approved 2026-11-30; first validate-only + real update + report; merge `phase-2-landing` first.
 
 **Next actions**
 - [ ] Owner: merge `phase-2-landing` into `main`
 - [x] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — COMPLETED
 - [x] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — ok: true (with gold anomaly)
-- [ ] Owner: run the borough diagnostic queries — send output
+- [x] Owner: ran the diagnostic queries (null boroughs confirmed; stored join works)
+- [ ] Owner: deploy, run the update, run the report — send output
 - [ ] Fill D-26 to D-30 measured effects and `reports/metrics.csv` from the report
 - [x] Owner: approved D-26, D-27, D-29, D-30, D-31 (2026-11-30)
 - [ ] Owner: approve or change D-28 (after the gold fix)

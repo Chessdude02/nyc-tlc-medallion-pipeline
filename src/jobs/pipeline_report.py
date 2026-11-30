@@ -108,12 +108,26 @@ def main(argv: list[str] | None = None) -> dict:
     except Exception as e:  # noqa: BLE001
         report["latest_update"] = {"error": f"{type(e).__name__}: {str(e)[:300]}"}
 
+    zh = q(f"SELECT count(*) n, count(borough) b, sum(trip_count) s FROM {t['zone_hour_demand']}")[0]
+    days = q(f"SELECT count(DISTINCT pickup_date) d FROM {t['silver']}")[0].d
+    report["gold_checks"] = {
+        "zone_hour_rows": zh.n,
+        "zone_hour_rows_with_borough": zh.b,
+        "zone_hour_trip_sum": zh.s,
+        "daily_borough_rows": report["rows"]["daily_borough_summary"],
+        "days_with_trips": days,
+    }
     problems = check_run(
         bronze_by_month,
         landed_by_month,
         report["rows"]["silver"],
         report["rows"]["quarantine"],
         trips_by_hour,
+        zh.n,
+        zh.b,
+        report["rows"]["daily_borough_summary"],
+        days,
+        zh.s,
     )
     report["problems"] = problems
     report["ok"] = not problems

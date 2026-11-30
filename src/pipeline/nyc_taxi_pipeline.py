@@ -14,6 +14,16 @@ CATALOG = spark.conf.get(config.PIPELINE_CONF_CATALOG, config.DEFAULT_CATALOG)  
 N = config.Names(catalog=CATALOG)
 
 
+def _zones_from_file():
+    """Zone lookup read straight from the Volume file (12 KB).
+
+    Gold uses this instead of reading silver.taxi_zones: in update 989067dc gold ran before
+    taxi_zones was filled and every borough came out null (D-32).
+    """
+    path = N.volume_path(f"{config.FOLDER_REFERENCE}/{config.ZONE_LOOKUP_FILE}")
+    return trips.clean_zones(spark.read.option("header", True).csv(path))  # noqa: F821
+
+
 # ---------- bronze ----------
 @dp.table(
     table_properties=config.NTZ_TABLE_PROPERTIES,
@@ -76,8 +86,7 @@ def yellow_trips_quarantine():
 )
 @dp.expect_or_fail("location_id_present", "location_id IS NOT NULL")
 def taxi_zones():
-    path = N.volume_path(f"{config.FOLDER_REFERENCE}/{config.ZONE_LOOKUP_FILE}")
-    return trips.clean_zones(spark.read.option("header", True).csv(path))  # noqa: F821
+    return _zones_from_file()
 
 
 # ---------- gold ----------
@@ -88,7 +97,7 @@ def taxi_zones():
 )
 def zone_hour_demand():
     silver = spark.read.table(N.table(config.SCHEMA_SILVER, config.TABLE_SILVER_TRIPS))  # noqa: F821
-    zones = spark.read.table(N.table(config.SCHEMA_SILVER, config.TABLE_ZONES))  # noqa: F821
+    zones = _zones_from_file()  # not silver.taxi_zones (D-32)
     return gold.zone_hour_demand(silver, zones)
 
 
@@ -99,5 +108,5 @@ def zone_hour_demand():
 )
 def daily_borough_summary():
     silver = spark.read.table(N.table(config.SCHEMA_SILVER, config.TABLE_SILVER_TRIPS))  # noqa: F821
-    zones = spark.read.table(N.table(config.SCHEMA_SILVER, config.TABLE_ZONES))  # noqa: F821
+    zones = _zones_from_file()  # not silver.taxi_zones (D-32)
     return gold.daily_borough_summary(silver, zones)

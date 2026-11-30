@@ -26,3 +26,19 @@ def test_utc_shift_detected():
 
 def test_empty_silver():
     assert check_run({}, {}, 0, 0, {}) == ["silver has no trips"]
+
+
+def test_gold_borough_checks():
+    ok = check_run({"2026-01": 10}, {"2026-01": 10}, 10, 0, HOURS_LOCAL, 100, 100, 186, 31)
+    assert ok == []
+    # update 989067dc: every borough null, one daily row per day
+    bad = check_run({"2026-01": 10}, {"2026-01": 10}, 10, 0, HOURS_LOCAL, 355392, 0, 90, 90)
+    text = " | ".join(bad)
+    assert "355392 of 355392 rows have no borough" in text
+    assert "90 rows for 90 days" in text
+
+
+def test_gold_trip_sum_must_equal_silver():
+    p = check_run({"2026-01": 10}, {"2026-01": 10}, 10, 0, HOURS_LOCAL, zone_hour_trip_sum=7)
+    assert p == ["gold zone_hour_demand trips 7 != silver rows 10"]
+    assert check_run({"2026-01": 10}, {"2026-01": 10}, 10, 0, HOURS_LOCAL, zone_hour_trip_sum=10) == []

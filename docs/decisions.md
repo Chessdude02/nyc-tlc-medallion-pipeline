@@ -38,6 +38,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-29 | 2026-11-29 | Decided | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
 | D-30 | 2026-11-29 | Decided | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
 | D-31 | 2026-11-29 | Decided | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
+| D-32 | 2026-11-30 | Proposed | Gold reads the zone lookup file directly (not `silver.taxi_zones`); report checks borough coverage and gold trips = silver rows | D-28, D-30 |
 
 ---
 
@@ -465,3 +466,18 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-30) Update 989067dc passed SETTING_UP_TABLES and completed after the property was added.
 - **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/config.py::NTZ_TABLE_PROPERTIES`, `tests/test_pipeline_definitions.py::test_every_dataset_enables_timestamp_ntz_feature`; docs https://docs.databricks.com/aws/en/sql/language-manual/data-types/timestamp-ntz-type — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
 - **Related:** D-26, D-30
+
+## D-32: Gold reads the zone file directly; gold is checked against silver
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Update `989067dc` (2026-11-29) completed, and `pipeline_report` said `ok: true`, but every row of `gold.zone_hour_demand` had a null borough (owner query: 355,392 rows, 0 with borough) and `gold.daily_borough_summary` had 90 rows for 90 days (one null-borough row per day). Joining the stored tables afterwards matched all 355,392 rows (owner query A), so the data is fine. The event log for that update shows the gold flows starting at 21:52:15.9, before `silver.taxi_zones` finished at 21:52:52 (owner query B). Most likely gold read `taxi_zones` while it was still empty. Why the pipeline did not wait for `taxi_zones` is **not explained** by the docs I read; I am not relying on a guess about it.
+- **Options considered:**
+  - (a) Gold builds its zone lookup from the 12 KB CSV in the Volume (same `clean_zones` function) instead of reading `silver.taxi_zones`, so gold cannot see an empty or half-built zone table; `silver.taxi_zones` stays as the published reference. Add report checks: every `zone_hour_demand` row has a borough; `daily_borough_summary` has at least 4 rows per day with trips; sum of `zone_hour_demand.trip_count` = silver rows — chosen.
+  - (b) Just run the update again — gold would probably come out right now that `taxi_zones` exists, but the cause stays and a fresh workspace (or full refresh) would hit it again.
+  - (c) Join zones in silver — silver then also depends on the zone table and the same ordering risk moves up a layer.
+- **Decision:** (a). The trip-sum check also guards against gold reading an unfinished silver table, which uses the same by-name read.
+- **Factors:** Removes the uncertain dependency instead of explaining it; the checks would have failed update `989067dc`.
+- **Trade-offs accepted:** The CSV is parsed three times per update (zones + two gold tables); negligible at 12 KB. Root cause of the ordering stays unexplained (open item).
+- **Expected effect:** Next update: 0 null boroughs; daily_borough_summary several hundred rows; gold trip sum = silver rows; report `ok: true`.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py::_zones_from_file`, `src/nyc_taxi/pipeline_checks.py`, `tests/test_pipeline_checks.py::test_gold_borough_checks`, `::test_gold_trip_sum_must_equal_silver`; owner queries A and B (2026-11-30, in chat)
+- **Related:** D-28, D-30
