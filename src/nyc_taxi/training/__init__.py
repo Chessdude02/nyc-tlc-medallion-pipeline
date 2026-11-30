@@ -1,1 +1,1 @@
-"""Baselines, model training and evaluation (Phase 4)."""
+"""Time split, metrics, baselines and the LightGBM correction model (Phase 4)."""

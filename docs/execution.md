@@ -331,6 +331,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Fail rule broken (`source_file_present`, `location_id_present`) | update fails naming the expectation | nothing written for that dataset | inspect the source file / zone CSV; fix and rerun |
 | Report run before the first real update | `pipeline_report`: "These tables do not exist yet … Run the pipeline update first" | job fails, nothing written | `databricks bundle run nyc_taxi_etl`, then the report |
 | Gold built from an unfinished input (**happened 2026-11-29**, update 989067dc) | all boroughs null; daily_borough_summary one row per day; report said ok (checks missing then) | wrong gold, no error | gold reads zones from the CSV (D-32); report now fails on null boroughs, < 4 boroughs/day, or gold trips ≠ silver rows |
+| Workspace file unreadable (**happened 2026-11-30**, run 659446000416340) | `OSError: [Errno 5] Input/output error` importing `.../files/src/nyc_taxi/features/__init__.py` | task fails at import | change the file's content so `bundle deploy` uploads it again; keep the repo outside OneDrive (likely, not proven, cause: file locked or half-synced during upload) |
 | `lightgbm` install fails in `train_model` | task fails at environment setup | no training | check PyPI reachability; D-39 fallback options |
 | Too few days for the split | `time_split`: "not enough days" | task fails | land more months (needs ≥ 7 + 14 + 14 + some train days) |
 | Model registration refused | `train_model` fails at `log_model(registered_model_name=...)` | MLflow run exists, no model version | read the error; check UC privileges on schema `ml` |
@@ -609,7 +610,12 @@ D-06 to D-17 set to Decided per owner approval.
 - (2026-11-30) Owner chose option A (D-40): historical mean = first champion, LightGBM = challenger; both registered as pyfunc
   models-from-code with the same input and output; MLflow round-trip tests added (60 tests pass locally).
 
-**Open items:** Databricks run of `train_model`; merge phases 2 and 3 into `main`.
+- First `train_model` run (2026-11-30, run 659446000416340) failed in `build_features` at import: `[Errno 5] Input/output error`
+  reading the deployed `src/nyc_taxi/features/__init__.py`. Docs list no such limit and the file is normal, so the workspace copy is
+  most likely damaged. Fix: rewrote all package `__init__.py` docstrings (they were out of date) so the next deploy uploads fresh copies.
+  Root cause not proven; the repo sits in OneDrive, which can lock or half-sync files while the CLI reads them.
+
+**Open items:** Databricks run of `train_model`; merge phases 2 and 3 into `main`; move the local repo out of OneDrive.
 
 **Next actions**
 - [x] Owner: decided option A (D-40); approved D-33 to D-39 (2026-11-30)
