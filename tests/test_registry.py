@@ -50,3 +50,18 @@ def test_historical_mean_roundtrip(tmp_path, data):
     got = loaded.predict(forecasters.model_input(test))
     assert np.allclose(got, baselines.historical_mean(fit, test).to_numpy())
     assert got[0] == 0.0
+
+
+def test_historical_mean_ignores_non_json_attrs(tmp_path, data):
+    """Databricks toPandas() sets df.attrs to objects pandas cannot write to Parquet."""
+    import mlflow
+
+    class PlanMetrics:  # stand-in for the Spark Connect object
+        pass
+
+    mlflow.set_tracking_uri(f"file:{tmp_path / 'mlruns'}")
+    fit = data.iloc[:1500].copy()
+    fit.attrs = {"metrics": PlanMetrics()}
+    with mlflow.start_run():
+        info = forecasters.log_historical_mean(fit, data.iloc[1500:1505])
+    assert info.model_uri

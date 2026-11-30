@@ -15,8 +15,16 @@ HERE = Path(__file__).resolve().parent
 MODEL_INPUT_COLUMNS = [*FEATURES, BASE]
 
 
+def _plain(df: pd.DataFrame) -> pd.DataFrame:
+    """Copy without `df.attrs`. On Databricks, Spark Connect's toPandas() puts non-JSON objects
+    (PlanMetrics) in attrs, and pandas.to_parquet fails trying to save them (run 813100681746649)."""
+    out = df.copy()
+    out.attrs = {}
+    return out
+
+
 def model_input(df: pd.DataFrame) -> pd.DataFrame:
-    x = df[MODEL_INPUT_COLUMNS].copy()
+    x = _plain(df)[MODEL_INPUT_COLUMNS].copy()
     for c in MODEL_INPUT_COLUMNS:
         x[c] = x[c].astype("int32") if c == "pu_location_id" else x[c].astype("float64")
     return x
@@ -52,6 +60,7 @@ def log_historical_mean(fit: pd.DataFrame, example: pd.DataFrame, registered_mod
     import mlflow
 
     keys = ["pu_location_id", "day_of_week", "hour_of_day"]
+    fit = _plain(fit)
     slots = fit.groupby(keys)["trip_count"].mean().rename("slot_mean").reset_index()
     zones = fit.groupby("pu_location_id")["trip_count"].mean().rename("zone_mean").reset_index()
     slots[keys] = slots[keys].astype("int64")

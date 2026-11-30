@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> dict:
     n = config.Names(catalog=args.catalog)
     started = datetime.now(UTC)
     df = spark.table(n.table(config.SCHEMA_ML, config.TABLE_FEATURES)).toPandas()
+    df.attrs = {}  # Spark Connect metadata (PlanMetrics) is not JSON; it breaks pandas.to_parquet
     df["pickup_date"] = df["pickup_date"].astype("datetime64[ns]").dt.date
 
     split = time_split(df["pickup_date"].min(), df["pickup_date"].max())

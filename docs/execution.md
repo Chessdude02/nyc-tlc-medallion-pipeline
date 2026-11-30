@@ -332,6 +332,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Report run before the first real update | `pipeline_report`: "These tables do not exist yet … Run the pipeline update first" | job fails, nothing written | `databricks bundle run nyc_taxi_etl`, then the report |
 | Gold built from an unfinished input (**happened 2026-11-29**, update 989067dc) | all boroughs null; daily_borough_summary one row per day; report said ok (checks missing then) | wrong gold, no error | gold reads zones from the CSV (D-32); report now fails on null boroughs, < 4 boroughs/day, or gold trips ≠ silver rows |
 | Workspace file unreadable (**happened 2026-11-30**, run 659446000416340) | `OSError: [Errno 5] Input/output error` importing `.../files/src/nyc_taxi/features/__init__.py` | task fails at import | change the file's content so `bundle deploy` uploads it again; keep the repo outside OneDrive (likely, not proven, cause: file locked or half-synced during upload) |
+| Spark Connect metadata in pandas (**happened 2026-11-30**, run 813100681746649) | `TypeError: Object of type PlanMetrics is not JSON serializable` in `to_parquet` while logging the historical mean | LightGBM already registered as `challenger`; no champion; no evaluation rows | `df.attrs` cleared after `toPandas()` and in `forecasters._plain`; test `test_historical_mean_ignores_non_json_attrs` |
 | `lightgbm` install fails in `train_model` | task fails at environment setup | no training | check PyPI reachability; D-39 fallback options |
 | Too few days for the split | `time_split`: "not enough days" | task fails | land more months (needs ≥ 7 + 14 + 14 + some train days) |
 | Model registration refused | `train_model` fails at `log_model(registered_model_name=...)` | MLflow run exists, no model version | read the error; check UC privileges on schema `ml` |
@@ -614,6 +615,12 @@ D-06 to D-17 set to Decided per owner approval.
   reading the deployed `src/nyc_taxi/features/__init__.py`. Docs list no such limit and the file is normal, so the workspace copy is
   most likely damaged. Fix: rewrote all package `__init__.py` docstrings (they were out of date) so the next deploy uploads fresh copies.
   Root cause not proven; the repo sits in OneDrive, which can lock or half-sync files while the CLI reads them.
+
+- Second run (2026-11-30, run 813100681746649): `build_features` succeeded; `train_model` trained, evaluated, and **registered the
+  LightGBM version with alias `challenger`** (so UC registry + PyPI LightGBM work on Free Edition), then failed saving the
+  historical-mean tables: Spark Connect's `toPandas()` puts a `PlanMetrics` object in `df.attrs`, which `pandas.to_parquet` cannot
+  write. Local Spark does not do this, so tests missed it. Fix: clear `df.attrs`; new test fails on the old code and passes on the fix.
+  Left behind: LightGBM version 1 (`challenger`) from this run; the next run registers new versions and moves the aliases.
 
 **Open items:** Databricks run of `train_model`; merge phases 2 and 3 into `main`; move the local repo out of OneDrive.
 
