@@ -1,10 +1,13 @@
-"""Phase 4 job task 2: baselines + LightGBM, MLflow tracking, Unity Catalog registry (D-35 to D-38).
+"""Phase 4 job task 2: baselines + LightGBM, MLflow tracking, Unity Catalog registry (D-35 to D-40).
 
 Reads ml.zone_hour_features, splits by time, picks the best candidate on validation WAPE,
-refits on train+validation, evaluates everything once on test, logs to MLflow, registers the
-model in Unity Catalog and sets the alias given by --alias only if the gate in D-38 passes.
+refits on train+validation, evaluates everything once on test, logs to MLflow, and registers
+the LightGBM forecaster in Unity Catalog. Aliases (D-38, D-40):
+- gate passed  -> LightGBM version gets `champion`;
+- gate failed  -> LightGBM version gets `challenger`; if the model has no `champion` yet, the
+  historical-mean forecaster is registered as a version and gets `champion`.
 
-Usage: train_model.py --src-root <bundle files>/src --catalog nyc_taxi --alias champion
+Usage: train_model.py --src-root <bundle files>/src --catalog nyc_taxi
 """
 
 import argparse
@@ -17,19 +20,17 @@ def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser()
     parser.add_argument("--src-root", required=True)
     parser.add_argument("--catalog", required=True)
-    parser.add_argument("--alias", default="champion")
     args = parser.parse_args(argv)
     if args.src_root not in sys.path:
         sys.path.insert(0, args.src_root)
 
     import mlflow
-    import mlflow.lightgbm
     from mlflow import MlflowClient
-    from mlflow.models import infer_signature
     from pyspark.sql import SparkSession
 
     from nyc_taxi import config
     from nyc_taxi.features.build import FEATURES
+    from nyc_taxi.registry import forecasters
     from nyc_taxi.training import baselines, metrics, model
     from nyc_taxi.training.splits import time_split
 
@@ -102,24 +103,43 @@ def main(argv: list[str] | None = None) -> dict:
         summary = {"bucket_map": bucket_map, "gate": gate, "chosen": results["chosen"]}
         mlflow.log_dict(summary, "run_summary.json")
 
-        # 4) register in Unity Catalog; alias only if the gate passed
+        # 4) register LightGBM in Unity Catalog; aliases per D-38 / D-40
         name = n.table(config.SCHEMA_ML, config.REGISTERED_MODEL)
-        x_example = model.to_xy(test.head(5))[0]
-        info = mlflow.lightgbm.log_model(
-            final, name="model", registered_model_name=name,
-            signature=infer_signature(x_example, model.predict(final, test.head(5))), input_example=x_example,
-        )
-        version = info.registered_model_version
         client = MlflowClient()
+        info = forecasters.log_lgbm(final, test.head(5), registered_model_name=name)
+        version = str(info.registered_model_version)
+        client.set_model_version_tag(name, version, "model_type", "lightgbm_correction")
+        client.set_model_version_tag(name, version, "test_wape_all", f"{w[('model', 'all')]:.4f}")
+        registered = {"name": name, "lightgbm_version": version}
         if gate["passed"]:
-            client.set_registered_model_alias(name, args.alias, version)
-        alias_set = args.alias if gate["passed"] else None
-        results["registered"] = {"name": name, "version": version, "alias_set": alias_set}
+            client.set_registered_model_alias(name, config.ALIAS_CHAMPION, version)
+            registered["champion"] = version
+        else:
+            client.set_registered_model_alias(name, config.ALIAS_CHALLENGER, version)
+            registered["challenger"] = version
+            try:
+                current = client.get_model_version_by_alias(name, config.ALIAS_CHAMPION)
+                registered["champion"] = str(current.version)
+                registered["champion_existing"] = True
+            except Exception:  # noqa: BLE001  no champion yet -> the historical mean becomes champion
+                with mlflow.start_run(run_name="historical_mean_champion", nested=True):
+                    mlflow.log_metrics({f"test_{r['bucket']}_wape": r["wape"] for r in eval_rows
+                                        if r["model"] == "historical_mean"})
+                    b_info = forecasters.log_historical_mean(
+                        train_val, test.head(5), registered_model_name=name
+                    )
+                b_version = str(b_info.registered_model_version)
+                client.set_model_version_tag(name, b_version, "model_type", "historical_mean")
+                b_wape = w[("historical_mean", "all")]
+                client.set_model_version_tag(name, b_version, "test_wape_all", f"{b_wape:.4f}")
+                client.set_registered_model_alias(name, config.ALIAS_CHAMPION, b_version)
+                registered["champion"] = b_version
+        results["registered"] = registered
         results["mlflow_run_id"] = parent.info.run_id
 
     # 5) evaluation table (append) for later phases and the README
     rows = [
-        (started, results["mlflow_run_id"], str(version), r["model"], "test", r["bucket"], r["rows"],
+        (started, results["mlflow_run_id"], version, r["model"], "test", r["bucket"], r["rows"],
          r["actual_trips"], r["mae"], r["rmse"], r["wape"])
         for r in eval_rows
     ]

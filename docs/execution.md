@@ -83,6 +83,10 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   │   │   ├── metrics.py        # MAE, RMSE, WAPE, volume buckets, evaluate (D-36)
 │   │   │   ├── baselines.py      # seasonal naive, historical mean (D-36)
 │   │   │   └── model.py          # LightGBM correction model: fit / predict (D-37)
+│   │   ├── registry/             # registered forecasters, same input/output (D-40)
+│   │   │   ├── forecasters.py    # log_lgbm, log_historical_mean, model_input
+│   │   │   ├── lgbm_forecaster.py           # MLflow model-from-code (self-contained)
+│   │   │   └── historical_mean_forecaster.py # MLflow model-from-code (self-contained)
 │   │   └── scoring/              # (planned, Phase 5)
 │   ├── pipeline/
 │   │   └── nyc_taxi_pipeline.py  # dataset definitions only (pyspark.pipelines as dp)
@@ -131,7 +135,7 @@ flowchart LR
     GO --> REP["pipeline_report job → raw.pipeline_run_report"]
     GO --> FE["ml.zone_hour_features"] --> TR["train_model: baselines + LightGBM, MLflow"]
     TR --> EV["ml.model_evaluation"]
-    TR --> RG["UC registry ml.zone_demand_lgbm<br/>alias champion only if gate passes"] --> SC["batch scoring (Phase 5)"]:::planned
+    TR --> RG["UC model ml.zone_demand_lgbm<br/>LightGBM = challenger, historical mean = champion (D-40)"] --> SC["batch scoring (Phase 5)"]:::planned
     REPLAY["replay job: move 1 month replay → landing (Phase 5)"]:::planned --> VOL
     classDef planned stroke-dasharray: 5 5
 ```
@@ -199,8 +203,10 @@ Starting point: `landing/yellow` holds 2026-01..03 (Phase 2); no pipeline tables
 2. **train_model** (Standard env 6 + `lightgbm==4.6.0` from PyPI): reads the feature table into pandas; `time_split`;
    volume buckets from train; fits 4 candidates on train with early stopping on validation (nested MLflow runs under
    `/Users/<you>/nyc_taxi_demand`); refits the best on train+val; predicts test with the model and both baselines;
-   logs metrics per model × bucket; registers the Booster as `nyc_taxi.ml.zone_demand_lgbm` (new version each run);
-   sets alias `champion` only if the D-38 gate passes; appends rows to `ml.model_evaluation`; prints JSON.
+   logs metrics per model × bucket; registers the LightGBM forecaster (pyfunc, returns trips) as a new version of
+   `nyc_taxi.ml.zone_demand_lgbm`. Gate passed → alias `champion`. Gate failed → alias `challenger`, and if no champion exists
+   the historical-mean forecaster is registered as another version with alias `champion` (D-40). Appends rows to
+   `ml.model_evaluation`; prints JSON.
 
 ## Function call graph
 
@@ -216,7 +222,8 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 - `jobs.pipeline_report.main` → `pipeline_checks.check_run`; `Names.table`
 - `jobs.build_features.main` → `calendar.nonexistent_local_hours`, `calendar.holidays_between`, `build.dense_demand` → `build.add_features`
 - `jobs.train_model.main` → `splits.time_split`, `metrics.volume_buckets`, `model.fit` / `model.predict` (→ `model.to_xy`),
-  `baselines.seasonal_naive`, `baselines.historical_mean`, `metrics.evaluate` (→ `mae`, `rmse`, `wape`)
+  `baselines.seasonal_naive`, `baselines.historical_mean`, `metrics.evaluate` (→ `mae`, `rmse`, `wape`),
+  `forecasters.log_lgbm` / `forecasters.log_historical_mean` (→ `model_input`)
 - PowerShell scripts are not in the graph (pyan3 reads Python only).
 
 ## Key functions
@@ -256,6 +263,8 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | `volume_buckets`, `evaluate`, `mae`, `rmse`, `wape` | `src/nyc_taxi/training/metrics.py` | Buckets from train; metrics overall and per bucket | DataFrames / arrays | dict / list / float |
 | `seasonal_naive`, `historical_mean` | `src/nyc_taxi/training/baselines.py` | Baseline forecasts | DataFrames | Series |
 | `fit`, `predict`, `to_xy` | `src/nyc_taxi/training/model.py` | Train the correction model; forecast = max(0, base + output) | DataFrames, params | Booster / array |
+| `log_lgbm`, `log_historical_mean`, `model_input` | `src/nyc_taxi/registry/forecasters.py` | Log a forecaster as an MLflow model-from-code (optionally registered) | booster or fit data, example | `ModelInfo` |
+| `LgbmForecaster.predict`, `HistoricalMeanForecaster.predict` | `src/nyc_taxi/registry/*_forecaster.py` | Loaded model: forecast trips from `FEATURES` + `base_slot_mean` | DataFrame | array |
 | `main` | `src/jobs/build_features.py` | Phase 4 task 1 | `--src-root`, `--catalog` | `ml.zone_hour_features`, JSON |
 | `main` | `src/jobs/train_model.py` | Phase 4 task 2 | `--src-root`, `--catalog`, `--alias` | MLflow runs, UC model version, `ml.model_evaluation`, JSON |
 | `download_tlc.ps1` | `scripts/` | Download + verify + manifest | `-Months`, `-Service`, `-OutDir`, `-Force` | files, `manifest.csv` |
@@ -293,7 +302,9 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 - **Model (D-37):** LightGBM learns `trip_count − base_slot_mean`; forecast = max(0, base + output); L1 objective; best of 4 candidates on validation.
 - **Tracking:** MLflow experiment `/Users/<you>/nyc_taxi_demand`; parent run + one nested run per candidate.
 - **Registry:** Unity Catalog `nyc_taxi.ml.zone_demand_lgbm`; aliases `champion` / `challenger` (no stages, D-04).
-  First champion only if the D-38 gate passes. Promotion gate for retraining: D-09 (Phase 5).
+  Versions are pyfunc models with the same input (`FEATURES` + `base_slot_mean`) and output (trips): LightGBM or historical mean (D-40).
+  First run: LightGBM → `challenger`, historical mean → `champion` unless LightGBM passes the D-38 gate. Promotion gate for retraining: D-09 (Phase 5).
+  Load any version with `mlflow.pyfunc.load_model("models:/nyc_taxi.ml.zone_demand_lgbm@champion")` and pass `registry.forecasters.model_input(df)`.
 - **Results table:** `nyc_taxi.ml.model_evaluation` (append; one row per model × bucket per run).
 - **Environment:** Standard serverless env 6 + `lightgbm==4.6.0` from PyPI (D-39; replaces D-16).
 
@@ -323,7 +334,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | `lightgbm` install fails in `train_model` | task fails at environment setup | no training | check PyPI reachability; D-39 fallback options |
 | Too few days for the split | `time_split`: "not enough days" | task fails | land more months (needs ≥ 7 + 14 + 14 + some train days) |
 | Model registration refused | `train_model` fails at `log_model(registered_model_name=...)` | MLflow run exists, no model version | read the error; check UC privileges on schema `ml` |
-| Gate fails (model not better than baselines) | JSON `gate.passed: false`; `registered.alias_set: null` | version registered, **no alias set** | owner decision (Phase 4 open item) |
+| Gate fails (model not better than baselines) | JSON `gate.passed: false`; `registered.challenger` set | LightGBM = `challenger`; historical mean registered as `champion` if none exists (D-40) | expected with 3 months of data; Phase 5 retraining decides promotion |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
 | Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
 | Second pipeline started | Free Edition: one active pipeline per type | start refused | stop the other pipeline update first |
@@ -359,7 +370,6 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | `CANDIDATES`, `BASE_PARAMS`, `MAX_ROUNDS`, `EARLY_STOP` | 4 candidates; lr 0.05; 2000; 50 | `training/model.py` | `train_model.py` |
 | `BUSY_SHARE`, `MID_SHARE` | 0.20, 0.30 | `training/metrics.py` | `volume_buckets` |
 | `time_split` warm-up / val / test days | 7 / 14 / 14 | `training/splits.py` | `train_model.py` |
-| job parameter `--alias` | `champion` | `resources/training_job.yml` | `train_model.py` (alias set only if gate passes) |
 | task dependency | `lightgbm==4.6.0` | `resources/training_job.yml` | serverless env `ml` (D-39) |
 | job parameter `--pipeline-id` | `${resources.pipelines.nyc_taxi_etl.id}` | `resources/pipeline_report_job.yml` | `pipeline_report.py` (event log) |
 | `TABLE_LANDING_INVENTORY` | `landing_inventory` (schema `raw`) | `config.py` | `landing_inventory.py` |
@@ -596,11 +606,12 @@ D-06 to D-17 set to Decided per owner approval.
 - Choosing the ML environment for a job task is not possible in bundle YAML (docs); LightGBM from PyPI instead (D-39).
 - ANSI divide-by-zero risk in the 4-week mean when no lag exists; guarded with `when(size > 0)`.
 
-**Open items:** owner decision on how to proceed given the model does not beat the historical mean overall (see chat);
-Databricks run of `train_model`; owner approval of D-33 to D-39; merge phases 2 and 3.
+- (2026-11-30) Owner chose option A (D-40): historical mean = first champion, LightGBM = challenger; both registered as pyfunc
+  models-from-code with the same input and output; MLflow round-trip tests added (60 tests pass locally).
+
+**Open items:** Databricks run of `train_model`; merge phases 2 and 3 into `main`.
 
 **Next actions**
-- [ ] Owner: decide the champion question (options in chat)
+- [x] Owner: decided option A (D-40); approved D-33 to D-39 (2026-11-30)
 - [ ] Owner: `databricks bundle deploy`, `databricks bundle run train_model` — send JSON
-- [ ] Fill D-33 to D-39 measured effects and `reports/metrics.csv` from the run
-- [ ] Owner: approve or change D-33 to D-39
+- [ ] Fill D-33 to D-40 measured effects and `reports/metrics.csv` from the run

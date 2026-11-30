@@ -15,7 +15,7 @@ resources:
             - task_key: build_features
           spark_python_task:
             python_file: ../src/jobs/train_model.py
-            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}", --alias, champion]
+            parameters: [--src-root, "${workspace.file_path}/src", --catalog, "${var.catalog}"]
           environment_key: ml
       environments:
         - environment_key: default
