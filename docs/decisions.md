@@ -498,8 +498,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Weekly pattern dominates; one scoring run per week of future is enough.
 - **Trade-offs accepted:** Cannot react to the last 7 days (weather, events).
 - **Expected effect:** No look-ahead in any feature.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/config.py`, `src/nyc_taxi/features/build.py::FEATURE_MIN_AGE_HOURS`, test above; local experiment script output in the Phase 4 log
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Model trained and evaluated with 168 h-old features only; test results below (D-37).
+- **Evidence:** `src/nyc_taxi/config.py`, `src/nyc_taxi/features/build.py::FEATURE_MIN_AGE_HOURS`, test above; local experiment script output in the Phase 4 log — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-07, D-34
 
 ## D-34: Feature table
@@ -510,8 +510,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Zeros are real demand; DST gap is not; the long-run slot mean was the single biggest improvement in local tests (validation WAPE 0.2075 → 0.2019 before the D-37 change).
 - **Trade-offs accepted:** Zones never seen in gold get no rows (cannot be forecast). Fall-back hour in November (not in current data) would merge two local 01:00 hours.
 - **Expected effect:** Local preview 2026-01..03: 561,340 rows (260 zones × 2,159 hours), 205,948 zero rows; one skipped hour (2026-03-08 02:00).
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/features/build.py`, `src/nyc_taxi/features/calendar.py`, `src/jobs/build_features.py`, `tests/test_features.py`, `tests/test_calendar.py`
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Feature table built on Databricks (build_features succeeded); test rows 87,360 = 260 zones × 336 hours. Feature-table row count not pasted.
+- **Evidence:** `src/nyc_taxi/features/build.py`, `src/nyc_taxi/features/calendar.py`, `src/jobs/build_features.py`, `tests/test_features.py`, `tests/test_calendar.py` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-26, D-28, D-33
 
 ## D-35: Time split
@@ -522,8 +522,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Two full weeks in val and test cover each weekday twice.
 - **Trade-offs accepted:** Only 2 weeks of test; results are noisy (validation and test disagreed in this phase — see D-37).
 - **Expected effect:** Same split logic reused by retraining (Phase 5) on whatever months are present.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/training/splits.py`, `tests/test_training.py::test_time_split_first_quarter_2026`
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Split as planned: train 01-08..03-03 (343,200 rows), val 03-04..03-17 (87,100), test 03-18..03-31 (87,360).
+- **Evidence:** `src/nyc_taxi/training/splits.py`, `tests/test_training.py::test_time_split_first_quarter_2026` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-33
 
 ## D-36: Metrics, buckets and baselines
@@ -533,8 +533,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Decision:** (a). Local 2026-01..03: 52 busy, 78 mid, 130 quiet zones; busy zones hold 90% of test trips.
 - **Trade-offs accepted:** WAPE is dominated by busy zones; that is why buckets are reported too.
 - **Expected effect:** Every run writes model and baseline metrics per bucket to `nyc_taxi.ml.model_evaluation` and MLflow.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/training/metrics.py`, `src/nyc_taxi/training/baselines.py`, `tests/test_training.py`
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Test WAPE all/busy/mid/quiet — historical mean 0.1932/0.1599/0.4188/0.8173; seasonal naive 0.2386/0.1975/0.5208/0.9871.
+- **Evidence:** `src/nyc_taxi/training/metrics.py`, `src/nyc_taxi/training/baselines.py`, `tests/test_training.py` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-07, D-09
 
 ## D-37: Model design
@@ -551,8 +551,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Best validation result; the base carries the stable weekly pattern, trees learn deviations.
 - **Trade-offs accepted:** Consumers of the registered model must add `base_slot_mean` (documented, done in our code).
 - **Expected effect / local test result (2026-03-18..31, final design, not Databricks):** WAPE all 0.1949 vs historical mean **0.1932** vs seasonal naive 0.2386; busy 0.1645 vs **0.1599**; mid **0.4052** vs 0.4188; quiet **0.7394** vs 0.8173. **The model does not beat the historical mean overall or in busy zones on test**, although it did on validation (0.1885 vs 0.1954). It beats seasonal naive in every bucket.
-- **Actual measured effect:** not measured yet (Databricks)
-- **Evidence:** `src/nyc_taxi/training/model.py`, `src/jobs/train_model.py`, `tests/test_training.py::test_model_corrects_base_and_never_negative`, `::test_model_target_is_correction_to_base`
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Chosen regression_l1, 63 leaves, 96 rounds, val WAPE 0.1887 (local had chosen 31 leaves). Test WAPE all 0.1977, busy 0.1678, mid 0.4041, quiet 0.7396 — beats seasonal naive everywhere and historical mean in mid/quiet; loses overall (+2.3% relative) and busy. Train task 99 s. Databricks differs slightly from the local preview (0.1949); Databricks numbers are the reported ones. (Databricks)
+- **Evidence:** `src/nyc_taxi/training/model.py`, `src/jobs/train_model.py`, `tests/test_training.py::test_model_corrects_base_and_never_negative`, `::test_model_target_is_correction_to_base` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-04, D-36, D-38
 
 ## D-38: Gate for the first champion
@@ -562,8 +562,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Decision:** (a). With the local results in D-37, this gate would **fail**: the model would be registered without the champion alias. How to proceed is an open question for the owner (Phase 4 log).
 - **Trade-offs accepted:** Phase 5 needs a champion; if the gate fails, a decision is needed first.
 - **Expected effect:** Alias set only on a real win.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/jobs/train_model.py` (gate block)
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Gate failed: beats_naive_all true, beats_mean_all false, beats_naive_busy true, beats_mean_busy false.
+- **Evidence:** `src/jobs/train_model.py` (gate block) — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-09, D-36, D-37
 
 ## D-39: Install LightGBM from PyPI in the training task (replaces D-16)
@@ -573,8 +573,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Decision:** (a). mlflow-skinny 3.12.0 (in environment 6) logged and reloaded a LightGBM model locally (build container test).
 - **Trade-offs accepted:** Install time on each run (not measured); depends on PyPI staying reachable.
 - **Expected effect:** `import lightgbm` works in the `train_model` task.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `resources/training_job.yml`; docs https://docs.databricks.com/aws/en/compute/serverless/dependencies , https://docs.databricks.com/aws/en/dev-tools/bundles/resources (job.environments.spec)
+- **Actual measured effect:** (filled 2026-11-30, Databricks) `lightgbm==4.6.0` installed from PyPI in the `ml` environment and trained successfully.
+- **Evidence:** `resources/training_job.yml`; docs https://docs.databricks.com/aws/en/compute/serverless/dependencies , https://docs.databricks.com/aws/en/dev-tools/bundles/resources (job.environments.spec) — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-16, D-19
 
 ## D-40: Historical mean is the first champion; LightGBM is the challenger (option A)
@@ -588,6 +588,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Honest; makes Phase 5 meaningful (the challenger must beat a real incumbent on new data); one scoring code path for any champion.
 - **Trade-offs accepted:** Two model code files must stay self-contained (no `nyc_taxi` import at load time); tests check both reproduce the in-code predictions after an MLflow round trip. The champion baseline is fixed at registration (fit on train+val); Phase 5 decides whether retraining refreshes it.
 - **Expected effect:** First run: LightGBM version 1 = `challenger`, historical-mean version 2 = `champion`.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/registry/`, `src/jobs/train_model.py` (step 4), `tests/test_registry.py::test_lgbm_roundtrip`, `::test_historical_mean_roundtrip`
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Model `nyc_taxi.ml.zone_demand_lgbm`: version 3 (LightGBM) = `challenger`, version 4 (historical mean) = `champion`. Versions 1–2 come from the failed run 813100681746649 (its task output appeared twice, so most likely two attempts each registered a LightGBM version before failing; not verified).
+- **Evidence:** `src/nyc_taxi/registry/`, `src/jobs/train_model.py` (step 4), `tests/test_registry.py::test_lgbm_roundtrip`, `::test_historical_mean_roundtrip` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
 - **Related:** D-09, D-37, D-38

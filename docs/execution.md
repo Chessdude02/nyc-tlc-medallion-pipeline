@@ -600,7 +600,11 @@ D-06 to D-17 set to Decided per owner approval.
   mid and quiet zones; loses overall (by 0.9%) and in busy zones.** The D-38 gate would fail.
 - Test was looked at 3 times (after experiments 1 and 2, then the final design); method choices after that used validation only.
 - Local checks: ruff passed; 58 tests passed.
-- Databricks training run: not measured yet.
+- **Databricks run 2026-11-30** (MLflow run `92e534b2394044c29a018ed9a0e5d8f4`, train task 99 s): chosen regression_l1, 63 leaves,
+  96 rounds, val WAPE 0.1887. Test WAPE (all / busy / mid / quiet): **model 0.1977 / 0.1678 / 0.4041 / 0.7396**; historical mean
+  0.1932 / 0.1599 / 0.4188 / 0.8173; seasonal naive 0.2386 / 0.1975 / 0.5208 / 0.9871. Gate failed (D-38) → version 3 (LightGBM) =
+  `challenger`, version 4 (historical mean) = `champion` (D-40). Rows in `reports/metrics.csv` (run_id `mlflow_92e534b2…`).
+  Local preview differed slightly (model test WAPE 0.1949, 31 leaves); Databricks numbers are the reported ones.
 
 **Problems and fixes:**
 - Main merged only up to Phase 1 on GitHub (phases 2–3 unmerged); Phase 4 built on `phase-3-pipeline`.
@@ -622,9 +626,10 @@ D-06 to D-17 set to Decided per owner approval.
   write. Local Spark does not do this, so tests missed it. Fix: clear `df.attrs`; new test fails on the old code and passes on the fix.
   Left behind: LightGBM version 1 (`challenger`) from this run; the next run registers new versions and moves the aliases.
 
-**Open items:** Databricks run of `train_model`; merge phases 2 and 3 into `main`; move the local repo out of OneDrive.
+**Open items:** merge `phase-2-landing`, `phase-3-pipeline`, `phase-4-model` into `main` (in that order); move the local repo out of OneDrive; registry versions 1–2 (failed run) left as history.
 
 **Next actions**
 - [x] Owner: decided option A (D-40); approved D-33 to D-39 (2026-11-30)
-- [ ] Owner: `databricks bundle deploy`, `databricks bundle run train_model` — send JSON
-- [ ] Fill D-33 to D-40 measured effects and `reports/metrics.csv` from the run
+- [x] Owner: `databricks bundle run train_model` — succeeded (third attempt)
+- [x] Fill D-33 to D-40 measured effects and `reports/metrics.csv`
+- [ ] Owner: merge branches; say "go" for Phase 5
