@@ -487,6 +487,9 @@ D-06 to D-17 set to Decided per owner approval.
   for 31 days). Diagnosis (owner SQL, 2026-11-30): all 355,392 zone_hour rows had null borough; joining the stored tables later
   matched all 355,392 → data fine; event log: gold flows started 21:52:15.9, before `taxi_zones` finished 21:52:52.
   Fix D-32: gold reads the zone CSV directly; new report checks. Why the pipeline did not wait for `taxi_zones`: not explained.
+- Update `06a356ce` 2026-11-30 03:55:28Z → 03:56:27Z: **58.8 s** (no new files for bronze; silver + gold rebuilt).
+  `pipeline_report` 03:57Z `ok: true`: silver 10,836,573, quarantine 240,633 (unchanged); zone_hour_demand 355,392 rows, **all with
+  borough**; gold trip sum 10,836,573 = silver; daily_borough_summary **540** rows (90 days × 6 boroughs). run_id `pipeline_update_06a356ce`.
 
 **Problems and fixes:**
 - First real update failed: Delta needs the `timestampNtz` table feature for TIMESTAMP_NTZ columns; local tests cannot see
@@ -496,14 +499,14 @@ D-06 to D-17 set to Decided per owner approval.
 - `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
   Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
 
-**Open items:** rerun with D-32 and confirm gold; explain why gold did not wait for `taxi_zones` (unexplained); owner approval of D-28 (after the fix); D-26, D-27, D-29, D-30, D-31 approved 2026-11-30; first validate-only + real update + report; merge `phase-2-landing` first.
+**Open items:** why gold did not wait for `taxi_zones` in update 989067dc is unexplained (mitigated by D-32 and the checks); owner approval of D-28, D-32; merge `phase-2-landing` then `phase-3-pipeline`; owner approval of D-28 (after the fix); D-26, D-27, D-29, D-30, D-31 approved 2026-11-30; first validate-only + real update + report; merge `phase-2-landing` first.
 
 **Next actions**
 - [ ] Owner: merge `phase-2-landing` into `main`
 - [x] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — COMPLETED
 - [x] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — ok: true (with gold anomaly)
 - [x] Owner: ran the diagnostic queries (null boroughs confirmed; stored join works)
-- [ ] Owner: deploy, run the update, run the report — send output
-- [ ] Fill D-26 to D-30 measured effects and `reports/metrics.csv` from the report
+- [x] Owner: deploy, run the update, run the report — `ok: true`, gold correct
+- [x] Fill D-26 to D-32 measured effects and `reports/metrics.csv` from the reports
 - [x] Owner: approved D-26, D-27, D-29, D-30, D-31 (2026-11-30)
-- [ ] Owner: approve or change D-28 (after the gold fix)
+- [ ] Owner: approve or change D-28, D-32

@@ -417,8 +417,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Correct dedup and aggregates; small data (≈11–23M rows); refresh cost measured in this phase.
 - **Trade-offs accepted:** Materialized views may recompute fully on each update (serverless can refresh some incrementally; not measured). If runtime grows too much at 12 months, revisit (new entry).
 - **Expected effect:** One update builds all tables; runtime to be measured.
-- **Actual measured effect:** (filled 2026-11-30) First full update 107 s (event log, update 989067dc). zone_hour_demand 355,392 rows. **daily_borough_summary has only 90 rows (one per day) — expected ≈ 5–6 per day; suspected failed zone join (null borough). Under investigation; this decision is not ready for approval.**
-- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/transforms/gold.py`, `tests/test_transforms.py::test_zone_hour_demand_and_daily_borough` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
+- **Actual measured effect:** (filled 2026-11-30) First full update 107 s (event log, update 989067dc). zone_hour_demand 355,392 rows. **daily_borough_summary has only 90 rows (one per day) — expected ≈ 5–6 per day; suspected failed zone join (null borough). Under investigation; this decision is not ready for approval.** (added 2026-11-30, after D-32) Update 06a356ce: 58.8 s with no new bronze files (silver + gold rebuilt); zone_hour_demand 355,392 rows, all with borough; daily_borough_summary 540 rows (90 days × 6 boroughs); silver and quarantine counts identical to update 989067dc.
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/transforms/gold.py`, `tests/test_transforms.py::test_zone_hour_demand_and_daily_borough` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_06a356ce`
 - **Related:** D-03, D-07, D-27
 
 ## D-29: Bronze ingest and the 2026-06 schema change
@@ -478,6 +478,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Removes the uncertain dependency instead of explaining it; the checks would have failed update `989067dc`.
 - **Trade-offs accepted:** The CSV is parsed three times per update (zones + two gold tables); negligible at 12 KB. Root cause of the ordering stays unexplained (open item).
 - **Expected effect:** Next update: 0 null boroughs; daily_borough_summary several hundred rows; gold trip sum = silver rows; report `ok: true`.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py::_zones_from_file`, `src/nyc_taxi/pipeline_checks.py`, `tests/test_pipeline_checks.py::test_gold_borough_checks`, `::test_gold_trip_sum_must_equal_silver`; owner queries A and B (2026-11-30, in chat)
+- **Actual measured effect:** (filled 2026-11-30) Update 06a356ce + pipeline_report 03:57Z: 355,392 of 355,392 zone-hour rows have a borough; daily_borough_summary 540 rows for 90 days; gold trip sum 10,836,573 = silver rows; `ok: true`.
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py::_zones_from_file`, `src/nyc_taxi/pipeline_checks.py`, `tests/test_pipeline_checks.py::test_gold_borough_checks`, `::test_gold_trip_sum_must_equal_silver`; owner queries A and B (2026-11-30, in chat) — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_06a356ce`
 - **Related:** D-28, D-30
