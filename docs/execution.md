@@ -474,7 +474,12 @@ D-06 to D-17 set to Decided per owner approval.
   (≈33 s). The dataset graph is valid on Databricks.
 - First real update `1b7b1a4f` 2026-11-29: WAITING_FOR_RESOURCES 21:25:26Z → failed at SETTING_UP_TABLES 21:25:58Z
   (`timestampNtz` table feature missing on `silver.yellow_trips_quarantine`); no data processed. Fixed by D-31.
-- Databricks pipeline runtime, row counts per layer, quarantine counts: not measured yet.
+- Real update `989067dc` 2026-11-29 21:51:37Z → 21:53:24Z: **107 s**, COMPLETED (from the event log via `pipeline_report`).
+- `pipeline_report` 2026-11-30 03:35Z, `ok: true`: bronze **11,077,206** = silver **10,836,573** + quarantine **240,633** (2.17%);
+  bronze per month = landed per month (3,724,889 / 3,399,866 / 3,952,451); zones 265; zone_hour_demand 355,392;
+  quietest hour 4, busiest 18; `pickup_ts` type `timestamp_ntz`. Rows in `reports/metrics.csv` (run_id `pipeline_update_989067dc`).
+- **Anomaly:** `gold.daily_borough_summary` = 90 rows (one per day). Expected about 5–6 per day (local 2026-01 preview: 186 rows
+  for 31 days). Suspected cause: zone join matched nothing (null borough). Not yet explained; diagnosis in progress.
 
 **Problems and fixes:**
 - First real update failed: Delta needs the `timestampNtz` table feature for TIMESTAMP_NTZ columns; local tests cannot see
@@ -484,11 +489,12 @@ D-06 to D-17 set to Decided per owner approval.
 - `pyspark.pipelines` in open-source PySpark has no `expect*` and no `private`, so the pipeline file cannot run locally.
   Logic moved into tested functions; the pipeline is checked with `--validate-only` and `pipeline_report` (D-30).
 
-**Open items:** owner approval of D-26 to D-31; first validate-only + real update + report; merge `phase-2-landing` first.
+**Open items:** explain the 90-row daily_borough_summary (likely null borough) and add a borough-coverage check; owner approval of D-26, D-27, D-29, D-30, D-31 (D-28 after the fix); first validate-only + real update + report; merge `phase-2-landing` first.
 
 **Next actions**
 - [ ] Owner: merge `phase-2-landing` into `main`
 - [x] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — COMPLETED
-- [ ] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — send output
+- [x] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — ok: true (with gold anomaly)
+- [ ] Owner: run the borough diagnostic queries — send output
 - [ ] Fill D-26 to D-30 measured effects and `reports/metrics.csv` from the report
 - [ ] Owner: approve or change D-26 to D-31

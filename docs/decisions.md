@@ -380,8 +380,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Matches how riders and the target behave; one explicit cast; checked after every run (D-30: quietest hour must be 02–06, busiest 14–21).
 - **Trade-offs accepted:** Daylight saving: on 2026-03-08 the local hour 02:00 does not exist (no trips can fall in it); Phase 4 must not treat that hour as zero demand. Durations across the DST switch can be off by one hour for the few trips spanning 02:00 that night.
 - **Expected effect:** Local preview of 2026-01 (not Databricks): quietest hour 4, busiest 18.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/transforms/trips.py::standardize`, `tests/test_transforms.py::test_standardize_names_types_and_lineage`, `src/nyc_taxi/pipeline_checks.py`
+- **Actual measured effect:** (filled 2026-11-30) Databricks: silver `pickup_ts` is `timestamp_ntz`; quietest hour 4, busiest 18 over 10,836,573 silver trips (2026-01..03). Matches local time.
+- **Evidence:** `src/nyc_taxi/transforms/trips.py::standardize`, `tests/test_transforms.py::test_standardize_names_types_and_lineage`, `src/nyc_taxi/pipeline_checks.py` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
 - **Related:** D-27, D-30
 
 ## D-27: Data quality rules and what happens on failure
@@ -400,8 +400,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Real failure rates from profiling; full accounting; per-rule metrics in the event log.
 - **Trade-offs accepted:** Thresholds (24 h, 200 miles) are judgement calls, not TLC rules. Zero-duration records may include a few real trips with clock errors. Excluding zones 264/265 means demand for "unknown" pickups is not forecast.
 - **Expected effect:** Local preview of 2026-01 (not Databricks): 90,976 rows quarantined (2.44%) — `positive_duration` 45,070, `non_negative_amounts` 39,869, `known_pickup_zone` 5,881, `distance_0_to_200_miles` 114, `duration_at_most_24h` 35, `pickup_in_file_month` 7 (primary reasons).
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/nyc_taxi/transforms/trips.py` (`QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES`), `src/pipeline/nyc_taxi_pipeline.py`, `tests/test_transforms.py::test_each_quarantine_rule`, `::test_duplicates_keep_first_ingested_copy`, `::test_valid_plus_quarantine_equals_input`; docs https://docs.databricks.com/aws/en/ldp/expectations , https://docs.databricks.com/aws/en/ldp/expectation-patterns
+- **Actual measured effect:** (filled 2026-11-30) Databricks, 2026-01..03: 240,633 of 11,077,206 rows quarantined (2.17%). Primary reasons: positive_duration 134,801; non_negative_amounts 88,312; known_pickup_zone 17,047; distance_0_to_200_miles 332; duration_at_most_24h 100; pickup_in_file_month 41; duplicate 0. Warn counts in silver: passenger_count_present 3,056,059 (28.2%); known_rate_code 3,056,059; nonzero_distance 356,418; known_vendor 0.
+- **Evidence:** `src/nyc_taxi/transforms/trips.py` (`QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES`), `src/pipeline/nyc_taxi_pipeline.py`, `tests/test_transforms.py::test_each_quarantine_rule`, `::test_duplicates_keep_first_ingested_copy`, `::test_valid_plus_quarantine_equals_input`; docs https://docs.databricks.com/aws/en/ldp/expectations , https://docs.databricks.com/aws/en/ldp/expectation-patterns — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
 - **Related:** D-26, D-28
 
 ## D-28: Silver and gold are materialized views; what gold contains
@@ -416,8 +416,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Correct dedup and aggregates; small data (≈11–23M rows); refresh cost measured in this phase.
 - **Trade-offs accepted:** Materialized views may recompute fully on each update (serverless can refresh some incrementally; not measured). If runtime grows too much at 12 months, revisit (new entry).
 - **Expected effect:** One update builds all tables; runtime to be measured.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/transforms/gold.py`, `tests/test_transforms.py::test_zone_hour_demand_and_daily_borough`
+- **Actual measured effect:** (filled 2026-11-30) First full update 107 s (event log, update 989067dc). zone_hour_demand 355,392 rows. **daily_borough_summary has only 90 rows (one per day) — expected ≈ 5–6 per day; suspected failed zone join (null borough). Under investigation; this decision is not ready for approval.**
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/transforms/gold.py`, `tests/test_transforms.py::test_zone_hour_demand_and_daily_borough` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
 - **Related:** D-03, D-07, D-27
 
 ## D-29: Bronze ingest and the 2026-06 schema change
@@ -447,8 +447,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Most bugs caught for free; the expensive run is checked automatically, not by eye.
 - **Trade-offs accepted:** CI is slower (PySpark install + JVM start; measured locally: 39 tests in ~17 s after install). Local Spark is not Databricks Runtime; small differences are possible.
 - **Expected effect:** First Databricks update succeeds and `pipeline_report` returns `ok: true`.
-- **Actual measured effect:** (filled 2026-11-29, partial) Validate-only update `0b75761f` COMPLETED in ≈33 s: the pipeline file, imports and graph are valid on Databricks. Real update not measured yet.
-- **Evidence:** `tests/test_transforms.py`, `tests/test_pipeline_checks.py`, `tests/conftest.py`, `.github/workflows/ci.yml`, `src/jobs/pipeline_report.py`, `resources/pipeline_report_job.yml`
+- **Actual measured effect:** (filled 2026-11-29, partial) Validate-only update `0b75761f` COMPLETED in ≈33 s: the pipeline file, imports and graph are valid on Databricks. Real update not measured yet. (added 2026-11-30) Real update 989067dc COMPLETED (107 s); pipeline_report `ok: true`: bronze = silver + quarantine; bronze per month = landed per month (3/3); hour check passed. **Gap found:** the checks did not catch the 90-row daily_borough_summary; a borough-coverage check is needed.
+- **Evidence:** `tests/test_transforms.py`, `tests/test_pipeline_checks.py`, `tests/conftest.py`, `.github/workflows/ci.yml`, `src/jobs/pipeline_report.py`, `resources/pipeline_report_job.yml` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
 - **Related:** D-21, D-25, D-26
 
 ## D-31: Enable the Delta `timestampNtz` table feature on every pipeline table
@@ -462,6 +462,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** One fix for all tables; a test prevents the same failure on future tables.
 - **Trade-offs accepted:** Readers of these tables need a Delta client that supports the `timestampNtz` feature (Databricks does; very old external readers may not). Applied to `daily_borough_summary` too although it has no NTZ column today, so all tables are configured the same way.
 - **Expected effect:** The next update passes SETTING_UP_TABLES.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/config.py::NTZ_TABLE_PROPERTIES`, `tests/test_pipeline_definitions.py::test_every_dataset_enables_timestamp_ntz_feature`; docs https://docs.databricks.com/aws/en/sql/language-manual/data-types/timestamp-ntz-type
+- **Actual measured effect:** (filled 2026-11-30) Update 989067dc passed SETTING_UP_TABLES and completed after the property was added.
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/config.py::NTZ_TABLE_PROPERTIES`, `tests/test_pipeline_definitions.py::test_every_dataset_enables_timestamp_ntz_feature`; docs https://docs.databricks.com/aws/en/sql/language-manual/data-types/timestamp-ntz-type — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
 - **Related:** D-26, D-30

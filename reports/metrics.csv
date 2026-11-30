@@ -7,3 +7,8 @@ landing_inventory_20261129T192047Z,2026-11-29,2,landed_replay,2026-05,4090836,,,
 landing_inventory_20261129T192047Z,2026-11-29,2,landed_replay,2026-06,3837248,,,bytes,65465637,nyc_taxi.raw.landing_inventory; job landing_inventory 2026-11-29 14:20:39-14:21:29 local
 landing_inventory_20261129T192047Z,2026-11-29,2,landed_landing_total,2026-01..2026-03,11077206,,10.1,bytes,190739682,nyc_taxi.raw.landing_inventory; job landing_inventory 2026-11-29 14:20:39-14:21:29 local
 landing_inventory_20261129T192047Z,2026-11-29,2,landed_replay_total,2026-04..2026-06,11759324,,10.1,bytes,199982926,nyc_taxi.raw.landing_inventory; job landing_inventory 2026-11-29 14:20:39-14:21:29 local
+pipeline_update_989067dc,2026-11-29,3,bronze_rows,2026-01..2026-03,11077206,,107.0,bronze_rows,11077206,raw.pipeline_run_report 2026-11-30T03:35:43Z; pipeline update 989067dc-8ac9-44da-aeb4-bb4c58e7dd53
+pipeline_update_989067dc,2026-11-29,3,silver_rows,2026-01..2026-03,11077206,10836573,107.0,silver_rows,10836573,raw.pipeline_run_report 2026-11-30T03:35:43Z; pipeline update 989067dc-8ac9-44da-aeb4-bb4c58e7dd53
+pipeline_update_989067dc,2026-11-29,3,quarantine_rows,2026-01..2026-03,11077206,240633,107.0,quarantine_pct,2.17,raw.pipeline_run_report 2026-11-30T03:35:43Z; pipeline update 989067dc-8ac9-44da-aeb4-bb4c58e7dd53
+pipeline_update_989067dc,2026-11-29,3,gold_zone_hour_demand,2026-01..2026-03,10836573,355392,107.0,rows,355392,raw.pipeline_run_report 2026-11-30T03:35:43Z; pipeline update 989067dc-8ac9-44da-aeb4-bb4c58e7dd53
+pipeline_update_989067dc,2026-11-29,3,gold_daily_borough_summary,2026-01..2026-03,10836573,90,107.0,rows_SUSPECT,90,raw.pipeline_run_report 2026-11-30T03:35:43Z; pipeline update 989067dc-8ac9-44da-aeb4-bb4c58e7dd53
