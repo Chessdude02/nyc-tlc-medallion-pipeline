@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"  # matches Databricks serverless (Python 3.12.3, Phase 0)
+      - uses: actions/setup-java@v4  # local PySpark tests need Java 17 (D-30)
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Install
         run: pip install -e ".[dev]"
       - name: Lint

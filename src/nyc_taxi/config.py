@@ -24,6 +24,29 @@ RAW_VOLUME = "tlc"
 FOLDER_LANDING_YELLOW = "landing/yellow"  # Auto Loader reads only this folder
 FOLDER_REPLAY_YELLOW = "replay/yellow"  # held-back months; the replay job moves one at a time
 FOLDER_REFERENCE = "reference"  # taxi zone lookup
+FOLDER_MANIFEST = "manifest"  # manifest.csv written by scripts/download_tlc.ps1 (sizes + SHA-256)
+ZONE_LOOKUP_FILE = "taxi_zone_lookup.csv"
+MANIFEST_FILE = "manifest.csv"
+
+# Table written by the landing inventory job (Phase 2, D-25).
+TABLE_LANDING_INVENTORY = "landing_inventory"  # in schema raw
+
+# Pipeline tables (Phase 3). Schema in the comment.
+TABLE_BRONZE_TRIPS = "yellow_trips_raw"  # bronze (streaming table, Auto Loader)
+TABLE_FLAGGED_TRIPS = "yellow_trips_flagged"  # private to the pipeline, not published
+TABLE_SILVER_TRIPS = "yellow_trips"  # silver
+TABLE_QUARANTINE = "yellow_trips_quarantine"  # silver
+TABLE_ZONES = "taxi_zones"  # silver
+TABLE_ZONE_HOUR_DEMAND = "zone_hour_demand"  # gold
+TABLE_DAILY_BOROUGH = "daily_borough_summary"  # gold
+TABLE_PIPELINE_REPORT = "pipeline_run_report"  # raw; appended by the pipeline_report job
+
+# Delta needs this table feature before a table can hold TIMESTAMP_NTZ columns (D-26, D-31).
+# Applied to every pipeline table; tests/test_pipeline_definitions.py checks none is missing.
+NTZ_TABLE_PROPERTIES = {"delta.feature.timestampNtz": "supported"}
+
+# Pipeline configuration key that carries the catalog name (set in resources/pipeline.yml).
+PIPELINE_CONF_CATALOG = "nyc_taxi.catalog"
 
 
 @dataclass(frozen=True)
@@ -57,3 +80,15 @@ def month_file_name(year: int, month: int, service: str = "yellow") -> str:
     if year < 2009:
         raise ValueError(f"TLC trip records start in 2009, got {year}")
     return f"{service}_tripdata_{year:04d}-{month:02d}.parquet"
+
+
+# ---------- ML (Phase 4) ----------
+LOCAL_TZ = "America/New_York"  # TLC timestamps are wall-clock time in this zone (D-26)
+HORIZON_HOURS = 168  # forecast 7 days ahead: every feature is at least 168 h old (D-33)
+
+TABLE_FEATURES = "zone_hour_features"  # schema ml
+TABLE_MODEL_EVALUATION = "model_evaluation"  # schema ml, one row per model x split x bucket per run
+REGISTERED_MODEL = "zone_demand_lgbm"  # schema ml -> nyc_taxi.ml.zone_demand_lgbm
+ALIAS_CHAMPION = "champion"
+ALIAS_CHALLENGER = "challenger"
+EXPERIMENT_NAME = "nyc_taxi_demand"  # created under /Users/<current user>/

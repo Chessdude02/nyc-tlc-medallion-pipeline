@@ -22,7 +22,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-13 | 2026-11-28 | Decided | Phase 0 test = a throwaway bundle that runs the feasibility notebook as a serverless job | D-06, D-12, D-14 |
 | D-14 | 2026-11-28 | Decided | Phase 0 uses a throwaway catalog that the notebook drops; final names wait for Phase 1 | D-13 |
 | D-15 | 2026-11-28 | Decided | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
-| D-16 | 2026-11-28 | Decided | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
+| D-16 | 2026-11-28 | Superseded by D-39 | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04, D-39 |
 | D-17 | 2026-11-28 | Decided | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
 | D-18 | 2026-11-28 | Decided (catalog-creation part superseded by D-23) | Unity Catalog names: catalog `nyc_taxi`; schemas raw, bronze, silver, gold, ml; one Volume `raw.tlc`; created by the bundle and protected from destroy | D-17, D-19 |
 | D-19 | 2026-11-28 | Decided | Code layout: package `src/nyc_taxi/` for all logic; thin `src/pipeline/` and `src/jobs/`; jobs import via `--src-root` on `sys.path` | D-11, D-18, D-21 |
@@ -30,6 +30,23 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-21 | 2026-11-28 | Decided | CI = lint + unit tests + call-graph freshness on GitHub Actions (Python 3.12); no deploy from CI | D-12, D-19 |
 | D-22 | 2026-11-28 | Decided | Bundle `dev` target uses presets (schedules paused) instead of `mode: development`, so UC names are not prefixed | D-18 |
 | D-23 | 2026-11-28 | Decided | Create the catalog once with SQL (default storage); the bundle manages only schemas and the Volume | D-18, D-14 |
+| D-24 | 2026-11-29 | Decided | Months: history 2026-01 to 2026-03 in landing; replay 2026-04 to 2026-06 held back; scale up backwards (6 → from 2025-10, 12 → from 2025-04) | D-05, D-08, D-17 |
+| D-25 | 2026-11-29 | Decided | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
+| D-26 | 2026-11-29 | Decided | Timestamps are New York local wall-clock time stored as TIMESTAMP_NTZ; no time-zone conversion | D-27, D-30 |
+| D-27 | 2026-11-29 | Decided | Data quality: 8 quarantine rules + duplicates → quarantine table; 4 warn rules; 2 fail rules | D-26, D-28 |
+| D-28 | 2026-11-29 | Decided | Silver and gold are materialized views; gold `zone_hour_demand` holds observed hours only (zeros filled in Phase 4) + `daily_borough_summary` | D-03, D-07, D-27 |
+| D-29 | 2026-11-29 | Decided | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
+| D-30 | 2026-11-29 | Decided | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
+| D-31 | 2026-11-29 | Decided | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
+| D-32 | 2026-11-30 | Decided | Gold reads the zone lookup file directly (not `silver.taxi_zones`); report checks borough coverage and gold trips = silver rows | D-28, D-30 |
+| D-33 | 2026-11-30 | Decided | Forecast horizon 7 days: every feature is at least 168 h older than the target hour | D-07, D-34 |
+| D-34 | 2026-11-30 | Decided | Feature table: dense zone × local-hour grid (zeros filled, DST gap hour removed), lags, rolling and long-run slot means, calendar + US holidays | D-26, D-28, D-33 |
+| D-35 | 2026-11-30 | Decided | Time split: 7-day warm-up, train, then 14-day validation, then 14-day test (last days) | D-33 |
+| D-36 | 2026-11-30 | Decided | Metrics MAE/RMSE/WAPE overall and by zone volume bucket (busy 20% / mid 30% / quiet 50% of zones, from train); baselines seasonal naive + historical mean | D-07, D-09 |
+| D-37 | 2026-11-30 | Decided (registration part superseded by D-40) | LightGBM learns the correction to a leak-free long-run slot mean; L1 objective; 4 candidates chosen on validation; native Booster in MLflow | D-04, D-36 |
+| D-38 | 2026-11-30 | Decided | First champion gate: set alias `champion` only if the model beats both baselines on test WAPE overall and in the busy bucket | D-09, D-36 |
+| D-39 | 2026-11-30 | Decided | Training task installs `lightgbm==4.6.0` from PyPI on the Standard serverless environment (replaces D-16) | D-16, D-19 |
+| D-40 | 2026-11-30 | Decided | Option A: historical mean is the first `champion`; LightGBM is `challenger`; both are pyfunc versions of one UC model that return trips | D-09, D-37, D-38 |
 
 ---
 
@@ -220,7 +237,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-12, D-13
 
 ## D-16: Train and score on the serverless ML base environment (pending check)
-- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
+- **Date:** 2026-11-28 · **Status:** Superseded by D-39 (2026-11-30). Was: Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Phase 4 needs LightGBM. Serverless environment version 6 lists `lightgbm 4.6.0` in the **ML** base environment, not in Standard. Installing from PyPI depends on Free Edition's unpublished trusted-domain list.
 - **Options considered:** (a) ML base environment — chosen if selectable on Free Edition; no install step. (b) `%pip install lightgbm` on Standard — depends on PyPI being reachable and reinstalls every session. (c) scikit-learn `HistGradientBoostingRegressor` — in Standard (scikit-learn 1.7.2), no install, slightly weaker tooling; fallback if (a) and (b) fail.
 - **Decision:** (a), confirmed by Phase 0 Step 6.
@@ -329,3 +346,248 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-28) SQL `CREATE CATALOG IF NOT EXISTS nyc_taxi` in the SQL editor worked (owner report); the following `bundle deploy` created all 5 schemas and the Volume in it.
 - **Evidence:** `scripts/create_catalog.sql`, `resources/uc.yml`, `tests/test_config.py::test_catalog_not_managed_by_bundle`, `tests/test_config.py::test_create_catalog_script_uses_config_name`; Phase 0 run (D-14); docs https://docs.databricks.com/aws/en/storage/default-storage — (added 2026-11-28) smoke job `smoke_import` run 2026-11-28 19:22:09–19:22:49 local, TERMINATED SUCCESS, JSON `status: PASS`
 - **Related:** D-18, D-14
+
+## D-24: Which months to use
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-29: owner approved D-24 and D-25 in chat)
+- **Context:** D-05 starts with ~3 months; D-08/D-17 hold back months for replay. Measured on 2026-11-29 by reading the Parquet footers of every yellow file from 2025-01 to 2026-09 (`scripts/inspect_tlc_source.py` → `reports/tlc_source_footers.csv`): 2026-10 onward is not published yet (HTTP 403); 2025-01 to 2026-05 share one 20-column schema; **from 2026-06 every file has a 21st column, `request_source` (string)**. Files from 2024 lack `cbd_congestion_fee` (congestion pricing started January 2025), so going before 2025-01 adds another schema.
+- **Options considered:**
+  - (a) History 2026-01, 02, 03 (landing); replay 2026-04, 05, 06 (held back) — chosen. Recent; history has one schema; the third replay month brings the real `request_source` column, so the replay tests how the pipeline handles a real schema change.
+  - (b) History 2026-04 to 06, replay 2026-07 to 09 — newest data, but the schema change sits inside the first load, so there is no "before/after" to show; the replay months all share the new schema.
+  - (c) History 2025-01 to 03, replay 2025-04 to 06 — one schema throughout, but older, and it hides a real-world problem the project should handle.
+- **Decision:** (a). Scale-up (only after approval, D-05) extends history **backwards** and keeps the replay window fixed: 6 months = 2025-10 to 2026-03; 12 months = 2025-04 to 2026-03. Both stay on the single 20-column schema.
+- **Factors:** Real schema drift during replay is a stronger story than avoiding it; backward scale-up never moves the replay months.
+- **Trade-offs accepted:** Phase 3 must design bronze for a new column (decided there). Training on January–March and testing on April–June includes a seasonal shift (spring); that is intended — the gate (D-09) has to handle it. Source files contain some trips dated outside their month; Phase 3 decides what to do with them.
+- **Expected effect (source footers, not yet landed):** history 3 files, 190,739,682 bytes, 11,077,206 rows; replay 3 files, 199,982,926 bytes, 11,759,324 rows. Scale-up sizes: 6 months 23,992,355 rows; 12 months 48,601,782 rows.
+- **Actual measured effect:** (filled 2026-11-29) Landed exactly as planned: landing 2026-01..03 = 3 files, 190,739,682 bytes, 11,077,206 rows; replay 2026-04..06 = 3 files, 199,982,926 bytes, 11,759,324 rows. Equal to the source footers. Inventory confirms 2026-01..05 have 20 columns and 2026-06 has 21 (`request_source`).
+- **Evidence:** `reports/tlc_source_footers.csv`, `scripts/inspect_tlc_source.py` — (added 2026-11-29) `reports/metrics.csv` run_id `landing_inventory_20261129T192047Z`; table `nyc_taxi.raw.landing_inventory`
+- **Related:** D-05, D-08, D-17
+
+## D-25: How landed files are checked and counted
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-29: owner approved D-24 and D-25 in chat)
+- **Context:** The master prompt asks for file sizes and row counts per month "from a real count". Files are downloaded on the owner's PC and uploaded with the CLI (D-17), so the count must describe what actually arrived in the Volume, not just what was downloaded.
+- **Options considered:**
+  - (a) A Databricks job (`landing_inventory`) that reads each file in the Volume: size, SHA-256, `num_rows` from the Parquet footer, columns; compares size and SHA-256 with `manifest.csv` from the download script; fails if a month is in both landing and replay; writes one row per file to `nyc_taxi.raw.landing_inventory` — chosen.
+  - (b) Count on the PC with Python — does not prove the upload is complete or uncorrupted, and needs Python on Windows.
+  - (c) Spark `count()` over the folder — same number (Spark also reads footer counts for a plain count), more compute, no per-file integrity check.
+  - (d) Wait for bronze counts in Phase 3 — mixes "what landed" with "what the pipeline ingested", so a lost file would look like a pipeline problem.
+- **Decision:** (a). Footer `num_rows` is the exact number of rows stored in each file. These are **landed** rows; the README will report rows **processed** by the pipeline (Phase 3), which may differ after cleaning.
+- **Factors:** Proves integrity end to end (PC → Volume) at almost no compute cost; counts are saved in a table, not just printed.
+- **Trade-offs accepted:** SHA-256 reads every byte (~390 MB) on serverless; runtime to be measured. The download script needs `Get-FileHash` (built into PowerShell).
+- **Expected effect:** Counts equal the source footers in `reports/tlc_source_footers.csv`; every file `size_match` and `sha256_match` true.
+- **Actual measured effect:** (filled 2026-11-29) First run `ok: true`, no problems: all 6 files `size_match` and `sha256_match` true; no month in two folders; zone lookup 12,331 bytes, 265 zones. In-script runtime 10.1 s (SHA-256 over ~390 MB included); job ≈50 s wall clock including startup.
+- **Evidence:** `src/jobs/landing_inventory.py`, `src/nyc_taxi/landing.py`, `resources/landing_inventory_job.yml`, `tests/test_landing.py` — (added 2026-11-29) `reports/metrics.csv` run_id `landing_inventory_20261129T192047Z`; table `nyc_taxi.raw.landing_inventory`
+- **Related:** D-05, D-17
+
+## D-26: Timestamps are New York local time, stored as TIMESTAMP_NTZ
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
+- **Context:** TLC pickup/dropoff times are New York wall-clock times with no time zone. The Parquet files store them as timestamps without a zone (`timestamp[us]`, Phase 2 footers). Serverless sessions run in UTC (Phase 0). Local PySpark 4.2.1 reads these columns as `timestamp_ntz` (measured on 2026-01). Demand depends on local hour (rush hours), so local time is what the model needs.
+- **Options considered:**
+  - (a) Keep wall-clock time as `TIMESTAMP_NTZ`; `standardize()` casts explicitly so the result does not depend on how the reader inferred the type — chosen.
+  - (b) Convert to UTC instants (`TIMESTAMP`) — correct for cross-zone systems, but every hour-of-day feature would then need converting back, and the fall-back hour in November is ambiguous.
+  - (c) Leave whatever type the reader infers — result would depend on reader settings and the session time zone.
+- **Decision:** (a). Silver columns `pickup_ts`, `dropoff_ts`, `pickup_hour` are `TIMESTAMP_NTZ` in local time.
+- **Factors:** Matches how riders and the target behave; one explicit cast; checked after every run (D-30: quietest hour must be 02–06, busiest 14–21).
+- **Trade-offs accepted:** Daylight saving: on 2026-03-08 the local hour 02:00 does not exist (no trips can fall in it); Phase 4 must not treat that hour as zero demand. Durations across the DST switch can be off by one hour for the few trips spanning 02:00 that night.
+- **Expected effect:** Local preview of 2026-01 (not Databricks): quietest hour 4, busiest 18.
+- **Actual measured effect:** (filled 2026-11-30) Databricks: silver `pickup_ts` is `timestamp_ntz`; quietest hour 4, busiest 18 over 10,836,573 silver trips (2026-01..03). Matches local time.
+- **Evidence:** `src/nyc_taxi/transforms/trips.py::standardize`, `tests/test_transforms.py::test_standardize_names_types_and_lineage`, `src/nyc_taxi/pipeline_checks.py` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
+- **Related:** D-27, D-30
+
+## D-27: Data quality rules and what happens on failure
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
+- **Context:** The master prompt asks for expectations with drop vs warn vs fail, each choice logged, and a quarantine table with a reason. Rules were set after profiling the real 2026-01 file locally (3,724,889 rows; see the Phase 3 log). The documented pattern: flag rows in a private table with `expect_all` (metrics), then split into valid and quarantined.
+- **Rules and actions:**
+  - **Quarantine** (row goes to `silver.yellow_trips_quarantine` with all failed rule names and `primary_reason`): `pickup_ts_present`, `dropoff_ts_present`, `positive_duration` (dropoff after pickup; 1.21% of 2026-01, zero-length records), `duration_at_most_24h`, `pickup_in_file_month` (7 rows in 2026-01), `known_pickup_zone` (IDs 1–263; 264 "Unknown" and 265 "Outside of NYC" cannot be used for zone demand; 0.16%), `distance_0_to_200_miles`, `non_negative_amounts` (fare and total ≥ 0; 1.07%, refunds/voids), plus `duplicate` (exact copy of all trip columns; later copy quarantined; 0 in 2026-01).
+  - **Warn** (kept in silver, counted): `passenger_count_present` (29.2% missing in 2026-01 — dropping would remove real demand), `known_rate_code` (missing on the same rows), `known_vendor`, `nonzero_distance` (120,682 silver rows in the 2026-01 preview, 3.3%; can be GPS gaps on real trips).
+  - **Fail** (stop the update): bronze `source_file_present` (lineage lost = ingest is broken); zones `location_id_present` (lookup file damaged).
+- **Options considered:**
+  - (a) Flag + split into silver/quarantine, warn for common-but-real gaps, fail only for broken ingest — chosen.
+  - (b) `expect_or_drop` for all rules — rows disappear with no table to inspect or count by reason; the prompt requires a quarantine table.
+  - (c) `expect_or_fail` on trip rules — about 2.4% of every month fails a rule, so every update would fail.
+  - (d) Warn only — bad rows (negative fares, impossible durations) would reach gold and the model.
+- **Decision:** (a). Every bronze row ends up in exactly one of silver or quarantine; `pipeline_report` checks bronze = silver + quarantine.
+- **Factors:** Real failure rates from profiling; full accounting; per-rule metrics in the event log.
+- **Trade-offs accepted:** Thresholds (24 h, 200 miles) are judgement calls, not TLC rules. Zero-duration records may include a few real trips with clock errors. Excluding zones 264/265 means demand for "unknown" pickups is not forecast.
+- **Expected effect:** Local preview of 2026-01 (not Databricks): 90,976 rows quarantined (2.44%) — `positive_duration` 45,070, `non_negative_amounts` 39,869, `known_pickup_zone` 5,881, `distance_0_to_200_miles` 114, `duration_at_most_24h` 35, `pickup_in_file_month` 7 (primary reasons).
+- **Actual measured effect:** (filled 2026-11-30) Databricks, 2026-01..03: 240,633 of 11,077,206 rows quarantined (2.17%). Primary reasons: positive_duration 134,801; non_negative_amounts 88,312; known_pickup_zone 17,047; distance_0_to_200_miles 332; duration_at_most_24h 100; pickup_in_file_month 41; duplicate 0. Warn counts in silver: passenger_count_present 3,056,059 (28.2%); known_rate_code 3,056,059; nonzero_distance 356,418; known_vendor 0.
+- **Evidence:** `src/nyc_taxi/transforms/trips.py` (`QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES`), `src/pipeline/nyc_taxi_pipeline.py`, `tests/test_transforms.py::test_each_quarantine_rule`, `::test_duplicates_keep_first_ingested_copy`, `::test_valid_plus_quarantine_equals_input`; docs https://docs.databricks.com/aws/en/ldp/expectations , https://docs.databricks.com/aws/en/ldp/expectation-patterns — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
+- **Related:** D-26, D-28
+
+## D-28: Silver and gold are materialized views; what gold contains
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-28 and D-32 in chat)
+- **Context:** Silver needs exact deduplication across all rows, and gold needs aggregates that stay correct when a new month arrives. The pipeline runs a few times in total (initial load + replay months), not continuously.
+- **Options considered:**
+  - (a) Bronze streaming table; private flagged materialized view; silver, quarantine, zones and gold as materialized views — chosen.
+  - (b) Streaming tables all the way — cheaper per run, but streaming deduplication needs a watermark, and TLC files are not ordered by time, so late rows could be dropped or duplicates missed.
+  - (c) Plain batch notebooks — loses expectations, lineage and the pipeline graph (D-03).
+- **Gold contents:** `gold.zone_hour_demand` — one row per pickup zone and local hour **with at least one trip** (trip_count, avg_fare, avg_distance_mi, avg_duration_min, borough, zone, calendar columns). Hours with no trips are not rows: the Phase 4 feature step builds the full zone × hour grid and fills zeros, so "missing" and "zero" are never confused. Local preview: 37% of zone-hours in 2026-01 had no trips. `gold.daily_borough_summary` — trips, total amount, averages per date and pickup borough (analytics table).
+- **Decision:** (a).
+- **Factors:** Correct dedup and aggregates; small data (≈11–23M rows); refresh cost measured in this phase.
+- **Trade-offs accepted:** Materialized views may recompute fully on each update (serverless can refresh some incrementally; not measured). If runtime grows too much at 12 months, revisit (new entry).
+- **Expected effect:** One update builds all tables; runtime to be measured.
+- **Actual measured effect:** (filled 2026-11-30) First full update 107 s (event log, update 989067dc). zone_hour_demand 355,392 rows. **daily_borough_summary has only 90 rows (one per day) — expected ≈ 5–6 per day; suspected failed zone join (null borough). Under investigation; this decision is not ready for approval.** (added 2026-11-30, after D-32) Update 06a356ce: 58.8 s with no new bronze files (silver + gold rebuilt); zone_hour_demand 355,392 rows, all with borough; daily_borough_summary 540 rows (90 days × 6 boroughs); silver and quarantine counts identical to update 989067dc.
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/transforms/gold.py`, `tests/test_transforms.py::test_zone_hour_demand_and_daily_borough` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_06a356ce`
+- **Related:** D-03, D-07, D-27
+
+## D-29: Bronze ingest and the 2026-06 schema change
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
+- **Context:** Bronze reads `landing/yellow` with Auto Loader. The third replay month (2026-06, D-24) adds `request_source`. Docs: with an inferred schema, Auto Loader's default `addNewColumns` adds the column, stops the stream once (`UnknownFieldException`) and continues after a restart; `rescue` never evolves and puts unknown columns in `_rescued_data` as JSON; in a pipeline the schema location is managed automatically. D-22 keeps pipelines in development mode, which does not retry failed updates automatically.
+- **Options considered:**
+  - (a) Inferred schema, default `addNewColumns`, development mode; the one expected stop at 2026-06 is handled by re-running the update (Phase 5 job: one task retry) — chosen.
+  - (b) `rescue` mode — never stops, but `request_source` would sit inside a JSON string column; silver would need extra parsing to use it.
+  - (c) Fixed schema with mode `none` — the new column would be silently ignored.
+  - (d) Production mode (automatic retries) — handles the restart, but also retries real failures and spends quota without asking.
+- **Decision:** (a). `standardize()` already maps `request_source` and outputs a typed null for older files.
+- **Factors:** Shows a real schema change handled in the open; no hidden data; quota protected.
+- **Trade-offs accepted:** The update that first sees 2026-06 will fail once by design; it must be documented so it is not mistaken for a bug.
+- **Expected effect:** Phase 3 (2026-01..03, one schema): no stop. Phase 5, third replay: one stop, success on rerun.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py::yellow_trips_raw`, `tests/test_transforms.py::test_standardize_keeps_new_column_when_present`; docs https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema
+- **Related:** D-22, D-24
+
+## D-30: How the pipeline is verified
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
+- **Context:** Expectations, `private=True` and `cloudFiles` are Databricks-only (checked: `pyspark.pipelines` 4.2.1 has `table`/`materialized_view` but no `expect*`), so the pipeline file cannot run locally. The transforms can.
+- **Options considered:**
+  - (a) Unit-test all transforms with local PySpark 4.2.1 (closest PyPI release to serverless Spark 4.2.0) in CI with Java 17; validate the pipeline graph with a validate-only update before the first real update; after each update run `pipeline_report`, which checks bronze = silver + quarantine, bronze rows per month = landed rows (D-25), and the local-time hour pattern (D-26), and appends the result to `raw.pipeline_run_report` — chosen.
+  - (b) Test only on Databricks — slow feedback, spends quota on every bug.
+  - (c) Mock Spark in tests — would not catch real Spark behaviour (ANSI casts, NTZ handling, window dedup).
+- **Decision:** (a).
+- **Factors:** Most bugs caught for free; the expensive run is checked automatically, not by eye.
+- **Trade-offs accepted:** CI is slower (PySpark install + JVM start; measured locally: 39 tests in ~17 s after install). Local Spark is not Databricks Runtime; small differences are possible.
+- **Expected effect:** First Databricks update succeeds and `pipeline_report` returns `ok: true`.
+- **Actual measured effect:** (filled 2026-11-29, partial) Validate-only update `0b75761f` COMPLETED in ≈33 s: the pipeline file, imports and graph are valid on Databricks. Real update not measured yet. (added 2026-11-30) Real update 989067dc COMPLETED (107 s); pipeline_report `ok: true`: bronze = silver + quarantine; bronze per month = landed per month (3/3); hour check passed. **Gap found:** the checks did not catch the 90-row daily_borough_summary; a borough-coverage check is needed.
+- **Evidence:** `tests/test_transforms.py`, `tests/test_pipeline_checks.py`, `tests/conftest.py`, `.github/workflows/ci.yml`, `src/jobs/pipeline_report.py`, `resources/pipeline_report_job.yml` — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
+- **Related:** D-21, D-25, D-26
+
+## D-31: Enable the Delta `timestampNtz` table feature on every pipeline table
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
+- **Context:** First real update `1b7b1a4f` (2026-11-29) failed at SETTING_UP_TABLES on `nyc_taxi.silver.yellow_trips_quarantine`: `[DELTA_FEATURES_REQUIRE_MANUAL_ENABLEMENT] Your table schema requires manually enablement of the following table feature(s): timestampNtz.` Delta requires this feature before a table may hold `TIMESTAMP_NTZ` columns (D-26). Local Spark tests do not check Delta table features, so CI could not catch it. No data had been processed.
+- **Options considered:**
+  - (a) Set `table_properties={"delta.feature.timestampNtz": "supported"}` on all 7 pipeline datasets from one constant (`config.NTZ_TABLE_PROPERTIES`), and add a static test that fails if a dataset lacks it — chosen.
+  - (b) Only on the tables named in errors — the next update would fail on the next table (bronze and gold also hold NTZ columns); one failed update per table wastes quota.
+  - (c) Store timestamps as `TIMESTAMP` (UTC instants) — avoids the feature but reverses D-26 and reintroduces the time-zone problem.
+- **Decision:** (a). The value follows the docs: `ALTER TABLE ... SET TBLPROPERTIES ('delta.feature.timestampNtz' = 'supported')`.
+- **Factors:** One fix for all tables; a test prevents the same failure on future tables.
+- **Trade-offs accepted:** Readers of these tables need a Delta client that supports the `timestampNtz` feature (Databricks does; very old external readers may not). Applied to `daily_borough_summary` too although it has no NTZ column today, so all tables are configured the same way.
+- **Expected effect:** The next update passes SETTING_UP_TABLES.
+- **Actual measured effect:** (filled 2026-11-30) Update 989067dc passed SETTING_UP_TABLES and completed after the property was added.
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py`, `src/nyc_taxi/config.py::NTZ_TABLE_PROPERTIES`, `tests/test_pipeline_definitions.py::test_every_dataset_enables_timestamp_ntz_feature`; docs https://docs.databricks.com/aws/en/sql/language-manual/data-types/timestamp-ntz-type — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_989067dc`
+- **Related:** D-26, D-30
+
+## D-32: Gold reads the zone file directly; gold is checked against silver
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-28 and D-32 in chat)
+- **Context:** Update `989067dc` (2026-11-29) completed, and `pipeline_report` said `ok: true`, but every row of `gold.zone_hour_demand` had a null borough (owner query: 355,392 rows, 0 with borough) and `gold.daily_borough_summary` had 90 rows for 90 days (one null-borough row per day). Joining the stored tables afterwards matched all 355,392 rows (owner query A), so the data is fine. The event log for that update shows the gold flows starting at 21:52:15.9, before `silver.taxi_zones` finished at 21:52:52 (owner query B). Most likely gold read `taxi_zones` while it was still empty. Why the pipeline did not wait for `taxi_zones` is **not explained** by the docs I read; I am not relying on a guess about it.
+- **Options considered:**
+  - (a) Gold builds its zone lookup from the 12 KB CSV in the Volume (same `clean_zones` function) instead of reading `silver.taxi_zones`, so gold cannot see an empty or half-built zone table; `silver.taxi_zones` stays as the published reference. Add report checks: every `zone_hour_demand` row has a borough; `daily_borough_summary` has at least 4 rows per day with trips; sum of `zone_hour_demand.trip_count` = silver rows — chosen.
+  - (b) Just run the update again — gold would probably come out right now that `taxi_zones` exists, but the cause stays and a fresh workspace (or full refresh) would hit it again.
+  - (c) Join zones in silver — silver then also depends on the zone table and the same ordering risk moves up a layer.
+- **Decision:** (a). The trip-sum check also guards against gold reading an unfinished silver table, which uses the same by-name read.
+- **Factors:** Removes the uncertain dependency instead of explaining it; the checks would have failed update `989067dc`.
+- **Trade-offs accepted:** The CSV is parsed three times per update (zones + two gold tables); negligible at 12 KB. Root cause of the ordering stays unexplained (open item).
+- **Expected effect:** Next update: 0 null boroughs; daily_borough_summary several hundred rows; gold trip sum = silver rows; report `ok: true`.
+- **Actual measured effect:** (filled 2026-11-30) Update 06a356ce + pipeline_report 03:57Z: 355,392 of 355,392 zone-hour rows have a borough; daily_borough_summary 540 rows for 90 days; gold trip sum 10,836,573 = silver rows; `ok: true`.
+- **Evidence:** `src/pipeline/nyc_taxi_pipeline.py::_zones_from_file`, `src/nyc_taxi/pipeline_checks.py`, `tests/test_pipeline_checks.py::test_gold_borough_checks`, `::test_gold_trip_sum_must_equal_silver`; owner queries A and B (2026-11-30, in chat) — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_06a356ce`
+- **Related:** D-28, D-30
+
+## D-33: Forecast horizon is 7 days
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-33 to D-39 in chat)
+- **Context:** D-07 sets the target (hourly pickups per zone) but not how far ahead. The horizon decides which features are allowed: a feature newer than the horizon would not exist at forecast time (leakage). Batch scoring (Phase 5) forecasts a future period in one go.
+- **Options considered:** (a) 7 days ahead; all features ≥ 168 h old — chosen. (b) 1 day ahead with yesterday's values — tested locally on validation (2026-03-04..17): LightGBM WAPE 0.1960 vs historical mean 0.1954, i.e. no gain from recent lags at this data size, and daily scoring would need a daily job (quota). (c) 1 hour ahead — not a batch use case.
+- **Decision:** (a). `config.HORIZON_HOURS = 168`; `tests/test_features.py::test_every_feature_is_at_least_horizon_old` enforces it.
+- **Factors:** Weekly pattern dominates; one scoring run per week of future is enough.
+- **Trade-offs accepted:** Cannot react to the last 7 days (weather, events).
+- **Expected effect:** No look-ahead in any feature.
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Model trained and evaluated with 168 h-old features only; test results below (D-37).
+- **Evidence:** `src/nyc_taxi/config.py`, `src/nyc_taxi/features/build.py::FEATURE_MIN_AGE_HOURS`, test above; local experiment script output in the Phase 4 log — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-07, D-34
+
+## D-34: Feature table
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-33 to D-39 in chat)
+- **Context:** Gold holds only zone-hours with trips (D-28); 37% of zone-hours had none in 2026-01. DST removes local 02:00 on 2026-03-08 (D-26).
+- **Options considered:** (a) Build a dense grid (every zone seen in gold × every local hour), fill zeros, drop hours that do not exist in America/New_York (computed with `zoneinfo`, not hard-coded), then features from an hour index so DST does not shift lags: lags 168/336/504/672 h, mean of those 4, rolling 24 h and 168 h means ending 168 h back, **long-run (expanding) same-slot mean and zone mean ending 168 h back**, number of weeks in the slot mean, calendar (hour, weekday, weekend) and US federal holidays computed by rule — chosen. (b) Train on gold rows only — the model would never see zero demand. (c) Row-offset lags (`lag(168)`) — shift by one hour after the DST gap.
+- **Decision:** (a). Written to `nyc_taxi.ml.zone_hour_features` with CTAS + `delta.feature.timestampNtz`.
+- **Factors:** Zeros are real demand; DST gap is not; the long-run slot mean was the single biggest improvement in local tests (validation WAPE 0.2075 → 0.2019 before the D-37 change).
+- **Trade-offs accepted:** Zones never seen in gold get no rows (cannot be forecast). Fall-back hour in November (not in current data) would merge two local 01:00 hours.
+- **Expected effect:** Local preview 2026-01..03: 561,340 rows (260 zones × 2,159 hours), 205,948 zero rows; one skipped hour (2026-03-08 02:00).
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Feature table built on Databricks (build_features succeeded); test rows 87,360 = 260 zones × 336 hours. Feature-table row count not pasted.
+- **Evidence:** `src/nyc_taxi/features/build.py`, `src/nyc_taxi/features/calendar.py`, `src/jobs/build_features.py`, `tests/test_features.py`, `tests/test_calendar.py` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-26, D-28, D-33
+
+## D-35: Time split
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-33 to D-39 in chat)
+- **Context:** Strictly time-based split, no leakage (master prompt). 3 months = 90 days.
+- **Options considered:** (a) 7-day warm-up (no lag_168 yet), train, 14-day validation, 14-day test = last days; for 2026-01..03: train 01-08..03-03, val 03-04..03-17, test 03-18..03-31 — chosen. (b) 28-day warm-up so all 4-week lags exist — tested: fewer train rows and worse validation WAPE (0.1898 vs 0.1885 for the chosen model). (c) Random split — leaks the future.
+- **Decision:** (a). Candidate choice uses validation only; the chosen setup is refit on train+val and evaluated once on test.
+- **Factors:** Two full weeks in val and test cover each weekday twice.
+- **Trade-offs accepted:** Only 2 weeks of test; results are noisy (validation and test disagreed in this phase — see D-37).
+- **Expected effect:** Same split logic reused by retraining (Phase 5) on whatever months are present.
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Split as planned: train 01-08..03-03 (343,200 rows), val 03-04..03-17 (87,100), test 03-18..03-31 (87,360).
+- **Evidence:** `src/nyc_taxi/training/splits.py`, `tests/test_training.py::test_time_split_first_quarter_2026` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-33
+
+## D-36: Metrics, buckets and baselines
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-33 to D-39 in chat)
+- **Context:** Master prompt: MAE, RMSE, WAPE overall and by zone volume bucket; baselines seasonal naive and historical mean per zone-hour.
+- **Options considered:** (a) WAPE as the main metric (robust to the many zero hours; MAPE is undefined at 0); buckets by mean hourly demand in **train only**: busy = top 20% of zones, mid = next 30%, quiet = rest; baselines: seasonal naive = same hour last week; historical mean = mean per zone × weekday × hour over the fit period — chosen. (b) Buckets by fixed trip thresholds — would not adapt when data grows. (c) MAPE — divide-by-zero on quiet hours.
+- **Decision:** (a). Local 2026-01..03: 52 busy, 78 mid, 130 quiet zones; busy zones hold 90% of test trips.
+- **Trade-offs accepted:** WAPE is dominated by busy zones; that is why buckets are reported too.
+- **Expected effect:** Every run writes model and baseline metrics per bucket to `nyc_taxi.ml.model_evaluation` and MLflow.
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Test WAPE all/busy/mid/quiet — historical mean 0.1932/0.1599/0.4188/0.8173; seasonal naive 0.2386/0.1975/0.5208/0.9871.
+- **Evidence:** `src/nyc_taxi/training/metrics.py`, `src/nyc_taxi/training/baselines.py`, `tests/test_training.py` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-07, D-09
+
+## D-37: Model design
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-33 to D-39 in chat). (2026-11-30) The part "the registered model alone outputs the correction" is superseded by D-40: the registered model now returns trips.
+- **Context:** Local experiments on real 2026-01..03 data (build container, not Databricks). Validation WAPE (03-04..03-17); historical-mean baseline on validation = 0.1954:
+  1. LightGBM on raw counts, 4-week lags only: best 0.2075 (poisson).
+  2. + long-run slot/zone means: 0.2019 (poisson); 0.1983 (L1 objective).
+  3. + weeks-of-history feature: 0.1957; blends with the slot mean: 0.1929–0.1954.
+  4. 1-day horizon (D-33 option b): 0.1960.
+  5. **Predict the correction to the long-run slot mean, L1 objective: 0.1885** (huber 0.1892, squared 0.1940).
+  The test period was also evaluated after steps 1 and 2 (before the switch to validation-only choices), then once for the final design. All three looks are reported here.
+- **Options considered:** (a) Correction model (target = trips − `base_slot_mean`, forecast = max(0, base + output)), candidates L1×{31, 63 leaves}, huber, squared; chosen on validation WAPE; native LightGBM Booster logged with `mlflow.lightgbm` (no pickle) — chosen. (b) Raw-count LightGBM — lost to the historical mean on validation. (c) Keep tuning — risks fitting the small test set.
+- **Decision:** (a). Prediction must go through `nyc_taxi.training.model.predict` (adds the base); the registered model alone outputs the correction.
+- **Factors:** Best validation result; the base carries the stable weekly pattern, trees learn deviations.
+- **Trade-offs accepted:** Consumers of the registered model must add `base_slot_mean` (documented, done in our code).
+- **Expected effect / local test result (2026-03-18..31, final design, not Databricks):** WAPE all 0.1949 vs historical mean **0.1932** vs seasonal naive 0.2386; busy 0.1645 vs **0.1599**; mid **0.4052** vs 0.4188; quiet **0.7394** vs 0.8173. **The model does not beat the historical mean overall or in busy zones on test**, although it did on validation (0.1885 vs 0.1954). It beats seasonal naive in every bucket.
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Chosen regression_l1, 63 leaves, 96 rounds, val WAPE 0.1887 (local had chosen 31 leaves). Test WAPE all 0.1977, busy 0.1678, mid 0.4041, quiet 0.7396 — beats seasonal naive everywhere and historical mean in mid/quiet; loses overall (+2.3% relative) and busy. Train task 99 s. Databricks differs slightly from the local preview (0.1949); Databricks numbers are the reported ones. (Databricks)
+- **Evidence:** `src/nyc_taxi/training/model.py`, `src/jobs/train_model.py`, `tests/test_training.py::test_model_corrects_base_and_never_negative`, `::test_model_target_is_correction_to_base` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-04, D-36, D-38
+
+## D-38: Gate for the first champion
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-33 to D-39 in chat)
+- **Context:** Master prompt: the model must beat both baselines "or I want to know"; registry uses aliases.
+- **Options considered:** (a) Register every trained version; set alias `champion` only if test WAPE beats both baselines overall **and** in the busy bucket — chosen. (b) Always set champion — would ship a model that loses to a lookup table. (c) Gate on overall WAPE only — would ignore busy zones, which hold 90% of trips.
+- **Decision:** (a). With the local results in D-37, this gate would **fail**: the model would be registered without the champion alias. How to proceed is an open question for the owner (Phase 4 log).
+- **Trade-offs accepted:** Phase 5 needs a champion; if the gate fails, a decision is needed first.
+- **Expected effect:** Alias set only on a real win.
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Gate failed: beats_naive_all true, beats_mean_all false, beats_naive_busy true, beats_mean_busy false.
+- **Evidence:** `src/jobs/train_model.py` (gate block) — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-09, D-36, D-37
+
+## D-39: Install LightGBM from PyPI in the training task (replaces D-16)
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner approved D-33 to D-39 in chat) · **Replaces:** D-16
+- **Context:** D-16 chose the serverless ML base environment. Docs (2026-11-30): choosing a managed base environment for job tasks is Beta and done in the UI; the bundle job environment spec has only `environment_version` and `dependencies`. Phase 0 measured that PyPI is reachable from the workspace.
+- **Options considered:** (a) Standard environment version 6 + `dependencies: [lightgbm==4.6.0]` in the bundle — chosen; all in code. (b) ML environment via the UI — not reproducible from the repo. (c) scikit-learn `HistGradientBoostingRegressor` — no install, but D-37 results were obtained with LightGBM.
+- **Decision:** (a). mlflow-skinny 3.12.0 (in environment 6) logged and reloaded a LightGBM model locally (build container test).
+- **Trade-offs accepted:** Install time on each run (not measured); depends on PyPI staying reachable.
+- **Expected effect:** `import lightgbm` works in the `train_model` task.
+- **Actual measured effect:** (filled 2026-11-30, Databricks) `lightgbm==4.6.0` installed from PyPI in the `ml` environment and trained successfully.
+- **Evidence:** `resources/training_job.yml`; docs https://docs.databricks.com/aws/en/compute/serverless/dependencies , https://docs.databricks.com/aws/en/dev-tools/bundles/resources (job.environments.spec) — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-16, D-19
+
+## D-40: Historical mean is the first champion; LightGBM is the challenger (option A)
+- **Date:** 2026-11-30 · **Status:** Decided (2026-11-30: owner chose option A in chat) · **Replaces:** the registration part of D-37
+- **Context:** Local test results (D-37): LightGBM beats seasonal naive everywhere and the historical mean in mid and quiet zones, but loses to the historical mean overall (0.1949 vs 0.1932 WAPE) and in busy zones (0.1645 vs 0.1599). The D-38 gate would fail, and Phase 5 needs a champion. Options put to the owner: (A) baseline champion, model challenger; (B) model champion anyway; (C) relax the gate to seasonal naive; (D) scale to 6 months first.
+- **Options considered:** (A) — chosen by the owner. (B) worse where 90% of trips are. (C) lowers the bar after seeing the result. (D) kept as a later step (Phase 6 scale-up), not a way to make this gate pass.
+- **Decision:** One registered model `nyc_taxi.ml.zone_demand_lgbm` holds both kinds of versions. Both are MLflow pyfunc "models from code" with the **same input** (`FEATURES` + `base_slot_mean`) and the **same output** (forecast trips), so aliases can move between them:
+  - LightGBM version: native Booster file + code that adds `base_slot_mean` (`registry/lgbm_forecaster.py`).
+  - Historical-mean version: zone × weekday × hour and zone means as Parquet (`registry/historical_mean_forecaster.py`), fitted on train+val, same fallback as the baseline.
+  - Alias rule in `train_model`: gate passed → LightGBM `champion`; gate failed → LightGBM `challenger`, and if no `champion` exists, the historical mean is registered and becomes `champion`. Versions are tagged `model_type` and `test_wape_all`.
+- **Factors:** Honest; makes Phase 5 meaningful (the challenger must beat a real incumbent on new data); one scoring code path for any champion.
+- **Trade-offs accepted:** Two model code files must stay self-contained (no `nyc_taxi` import at load time); tests check both reproduce the in-code predictions after an MLflow round trip. The champion baseline is fixed at registration (fit on train+val); Phase 5 decides whether retraining refreshes it.
+- **Expected effect:** First run: LightGBM version 1 = `challenger`, historical-mean version 2 = `champion`.
+- **Actual measured effect:** (filled 2026-11-30, Databricks) Model `nyc_taxi.ml.zone_demand_lgbm`: version 3 (LightGBM) = `challenger`, version 4 (historical mean) = `champion`. Versions 1–2 come from the failed run 813100681746649 (its task output appeared twice, so most likely two attempts each registered a LightGBM version before failing; not verified).
+- **Evidence:** `src/nyc_taxi/registry/`, `src/jobs/train_model.py` (step 4), `tests/test_registry.py::test_lgbm_roundtrip`, `::test_historical_mean_roundtrip` — (added 2026-11-30) `reports/metrics.csv` run_id `mlflow_92e534b2394044c29a018ed9a0e5d8f4`
+- **Related:** D-09, D-37, D-38

@@ -16,6 +16,11 @@ dev = [
     "ruff==0.14.6",
     "pyyaml==6.0.3",
     "pyan3==2.9.0",
+    "pyarrow==21.0.0",  # same version as serverless environment 6
+    "pyspark==4.2.1",
+    "lightgbm==4.6.0",  # same version as installed on serverless for training (D-33)
+    "pandas==2.3.3",  # serverless environment 6
+    "mlflow-skinny==3.12.0",  # serverless environment 6  # closest PyPI release to serverless Spark 4.2.0; needs Java 17
 ]
 
 [tool.setuptools.packages.find]
@@ -24,6 +29,7 @@ include = ["nyc_taxi*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["spark: needs local PySpark + Java"]
 pythonpath = ["src"]
 
 [tool.ruff]

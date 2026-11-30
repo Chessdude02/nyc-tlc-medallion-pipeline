@@ -1,0 +1,16 @@
+# The single Lakeflow pipeline (D-03; Free Edition allows one active pipeline per type).
+resources:
+  pipelines:
+    nyc_taxi_etl:
+      name: nyc_taxi_etl
+      serverless: true
+      catalog: ${var.catalog}
+      schema: bronze  # default schema; silver/gold tables use fully qualified names
+      root_path: ../src  # added to sys.path, so `import nyc_taxi` works (D-19)
+      libraries:
+        - glob:
+            include: ../src/pipeline/**
+      configuration:
+        nyc_taxi.catalog: ${var.catalog}
+      continuous: false  # triggered updates only (quota)
+      channel: CURRENT

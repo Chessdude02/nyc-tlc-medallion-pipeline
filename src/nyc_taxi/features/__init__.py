@@ -1,1 +1,1 @@
-"""Feature building for demand forecasting (Phase 4)."""
+"""Feature table for demand forecasting: dense zone x hour grid, lags, long-run means, calendar."""

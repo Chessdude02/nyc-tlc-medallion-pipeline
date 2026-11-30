@@ -1,1 +1,1 @@
-"""Pure DataFrame transforms used by the pipeline (Phase 3)."""
+"""Pure DataFrame transforms used by the pipeline: trips (bronze -> silver) and gold aggregates (Phase 3)."""
