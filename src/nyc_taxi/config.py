@@ -80,3 +80,15 @@ def month_file_name(year: int, month: int, service: str = "yellow") -> str:
     if year < 2009:
         raise ValueError(f"TLC trip records start in 2009, got {year}")
     return f"{service}_tripdata_{year:04d}-{month:02d}.parquet"
+
+
+# ---------- ML (Phase 4) ----------
+LOCAL_TZ = "America/New_York"  # TLC timestamps are wall-clock time in this zone (D-26)
+HORIZON_HOURS = 168  # forecast 7 days ahead: every feature is at least 168 h old (D-33)
+
+TABLE_FEATURES = "zone_hour_features"  # schema ml
+TABLE_MODEL_EVALUATION = "model_evaluation"  # schema ml, one row per model x split x bucket per run
+REGISTERED_MODEL = "zone_demand_lgbm"  # schema ml -> nyc_taxi.ml.zone_demand_lgbm
+ALIAS_CHAMPION = "champion"
+ALIAS_CHALLENGER = "challenger"
+EXPERIMENT_NAME = "nyc_taxi_demand"  # created under /Users/<current user>/

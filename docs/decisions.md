@@ -22,7 +22,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-13 | 2026-11-28 | Decided | Phase 0 test = a throwaway bundle that runs the feasibility notebook as a serverless job | D-06, D-12, D-14 |
 | D-14 | 2026-11-28 | Decided | Phase 0 uses a throwaway catalog that the notebook drops; final names wait for Phase 1 | D-13 |
 | D-15 | 2026-11-28 | Decided | Require Databricks CLI 1.20.0 or newer | D-12, D-13 |
-| D-16 | 2026-11-28 | Decided | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04 |
+| D-16 | 2026-11-28 | Superseded by D-39 | Train and score on the serverless ML base environment (has LightGBM; confirmed 4.6.0) | D-04, D-39 |
 | D-17 | 2026-11-28 | Decided | Land data by local download + CLI upload; the replay job moves files already in the Volume, it does not download | D-06, D-08 |
 | D-18 | 2026-11-28 | Decided (catalog-creation part superseded by D-23) | Unity Catalog names: catalog `nyc_taxi`; schemas raw, bronze, silver, gold, ml; one Volume `raw.tlc`; created by the bundle and protected from destroy | D-17, D-19 |
 | D-19 | 2026-11-28 | Decided | Code layout: package `src/nyc_taxi/` for all logic; thin `src/pipeline/` and `src/jobs/`; jobs import via `--src-root` on `sys.path` | D-11, D-18, D-21 |
@@ -39,6 +39,13 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-30 | 2026-11-29 | Decided | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
 | D-31 | 2026-11-29 | Decided | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
 | D-32 | 2026-11-30 | Decided | Gold reads the zone lookup file directly (not `silver.taxi_zones`); report checks borough coverage and gold trips = silver rows | D-28, D-30 |
+| D-33 | 2026-11-30 | Proposed | Forecast horizon 7 days: every feature is at least 168 h older than the target hour | D-07, D-34 |
+| D-34 | 2026-11-30 | Proposed | Feature table: dense zone × local-hour grid (zeros filled, DST gap hour removed), lags, rolling and long-run slot means, calendar + US holidays | D-26, D-28, D-33 |
+| D-35 | 2026-11-30 | Proposed | Time split: 7-day warm-up, train, then 14-day validation, then 14-day test (last days) | D-33 |
+| D-36 | 2026-11-30 | Proposed | Metrics MAE/RMSE/WAPE overall and by zone volume bucket (busy 20% / mid 30% / quiet 50% of zones, from train); baselines seasonal naive + historical mean | D-07, D-09 |
+| D-37 | 2026-11-30 | Proposed | LightGBM learns the correction to a leak-free long-run slot mean; L1 objective; 4 candidates chosen on validation; native Booster in MLflow | D-04, D-36 |
+| D-38 | 2026-11-30 | Proposed | First champion gate: set alias `champion` only if the model beats both baselines on test WAPE overall and in the busy bucket | D-09, D-36 |
+| D-39 | 2026-11-30 | Proposed | Training task installs `lightgbm==4.6.0` from PyPI on the Standard serverless environment (replaces D-16) | D-16, D-19 |
 
 ---
 
@@ -229,7 +236,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-12, D-13
 
 ## D-16: Train and score on the serverless ML base environment (pending check)
-- **Date:** 2026-11-28 · **Status:** Decided (2026-11-28: owner approved D-06 to D-17 in chat)
+- **Date:** 2026-11-28 · **Status:** Superseded by D-39 (2026-11-30). Was: Decided (2026-11-28: owner approved D-06 to D-17 in chat)
 - **Context:** Phase 4 needs LightGBM. Serverless environment version 6 lists `lightgbm 4.6.0` in the **ML** base environment, not in Standard. Installing from PyPI depends on Free Edition's unpublished trusted-domain list.
 - **Options considered:** (a) ML base environment — chosen if selectable on Free Edition; no install step. (b) `%pip install lightgbm` on Standard — depends on PyPI being reachable and reinstalls every session. (c) scikit-learn `HistGradientBoostingRegressor` — in Standard (scikit-learn 1.7.2), no install, slightly weaker tooling; fallback if (a) and (b) fail.
 - **Decision:** (a), confirmed by Phase 0 Step 6.
@@ -481,3 +488,90 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-11-30) Update 06a356ce + pipeline_report 03:57Z: 355,392 of 355,392 zone-hour rows have a borough; daily_borough_summary 540 rows for 90 days; gold trip sum 10,836,573 = silver rows; `ok: true`.
 - **Evidence:** `src/pipeline/nyc_taxi_pipeline.py::_zones_from_file`, `src/nyc_taxi/pipeline_checks.py`, `tests/test_pipeline_checks.py::test_gold_borough_checks`, `::test_gold_trip_sum_must_equal_silver`; owner queries A and B (2026-11-30, in chat) — (added 2026-11-30) `reports/metrics.csv` run_id `pipeline_update_06a356ce`
 - **Related:** D-28, D-30
+
+## D-33: Forecast horizon is 7 days
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** D-07 sets the target (hourly pickups per zone) but not how far ahead. The horizon decides which features are allowed: a feature newer than the horizon would not exist at forecast time (leakage). Batch scoring (Phase 5) forecasts a future period in one go.
+- **Options considered:** (a) 7 days ahead; all features ≥ 168 h old — chosen. (b) 1 day ahead with yesterday's values — tested locally on validation (2026-03-04..17): LightGBM WAPE 0.1960 vs historical mean 0.1954, i.e. no gain from recent lags at this data size, and daily scoring would need a daily job (quota). (c) 1 hour ahead — not a batch use case.
+- **Decision:** (a). `config.HORIZON_HOURS = 168`; `tests/test_features.py::test_every_feature_is_at_least_horizon_old` enforces it.
+- **Factors:** Weekly pattern dominates; one scoring run per week of future is enough.
+- **Trade-offs accepted:** Cannot react to the last 7 days (weather, events).
+- **Expected effect:** No look-ahead in any feature.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/config.py`, `src/nyc_taxi/features/build.py::FEATURE_MIN_AGE_HOURS`, test above; local experiment script output in the Phase 4 log
+- **Related:** D-07, D-34
+
+## D-34: Feature table
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Gold holds only zone-hours with trips (D-28); 37% of zone-hours had none in 2026-01. DST removes local 02:00 on 2026-03-08 (D-26).
+- **Options considered:** (a) Build a dense grid (every zone seen in gold × every local hour), fill zeros, drop hours that do not exist in America/New_York (computed with `zoneinfo`, not hard-coded), then features from an hour index so DST does not shift lags: lags 168/336/504/672 h, mean of those 4, rolling 24 h and 168 h means ending 168 h back, **long-run (expanding) same-slot mean and zone mean ending 168 h back**, number of weeks in the slot mean, calendar (hour, weekday, weekend) and US federal holidays computed by rule — chosen. (b) Train on gold rows only — the model would never see zero demand. (c) Row-offset lags (`lag(168)`) — shift by one hour after the DST gap.
+- **Decision:** (a). Written to `nyc_taxi.ml.zone_hour_features` with CTAS + `delta.feature.timestampNtz`.
+- **Factors:** Zeros are real demand; DST gap is not; the long-run slot mean was the single biggest improvement in local tests (validation WAPE 0.2075 → 0.2019 before the D-37 change).
+- **Trade-offs accepted:** Zones never seen in gold get no rows (cannot be forecast). Fall-back hour in November (not in current data) would merge two local 01:00 hours.
+- **Expected effect:** Local preview 2026-01..03: 561,340 rows (260 zones × 2,159 hours), 205,948 zero rows; one skipped hour (2026-03-08 02:00).
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/features/build.py`, `src/nyc_taxi/features/calendar.py`, `src/jobs/build_features.py`, `tests/test_features.py`, `tests/test_calendar.py`
+- **Related:** D-26, D-28, D-33
+
+## D-35: Time split
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Strictly time-based split, no leakage (master prompt). 3 months = 90 days.
+- **Options considered:** (a) 7-day warm-up (no lag_168 yet), train, 14-day validation, 14-day test = last days; for 2026-01..03: train 01-08..03-03, val 03-04..03-17, test 03-18..03-31 — chosen. (b) 28-day warm-up so all 4-week lags exist — tested: fewer train rows and worse validation WAPE (0.1898 vs 0.1885 for the chosen model). (c) Random split — leaks the future.
+- **Decision:** (a). Candidate choice uses validation only; the chosen setup is refit on train+val and evaluated once on test.
+- **Factors:** Two full weeks in val and test cover each weekday twice.
+- **Trade-offs accepted:** Only 2 weeks of test; results are noisy (validation and test disagreed in this phase — see D-37).
+- **Expected effect:** Same split logic reused by retraining (Phase 5) on whatever months are present.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/training/splits.py`, `tests/test_training.py::test_time_split_first_quarter_2026`
+- **Related:** D-33
+
+## D-36: Metrics, buckets and baselines
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Master prompt: MAE, RMSE, WAPE overall and by zone volume bucket; baselines seasonal naive and historical mean per zone-hour.
+- **Options considered:** (a) WAPE as the main metric (robust to the many zero hours; MAPE is undefined at 0); buckets by mean hourly demand in **train only**: busy = top 20% of zones, mid = next 30%, quiet = rest; baselines: seasonal naive = same hour last week; historical mean = mean per zone × weekday × hour over the fit period — chosen. (b) Buckets by fixed trip thresholds — would not adapt when data grows. (c) MAPE — divide-by-zero on quiet hours.
+- **Decision:** (a). Local 2026-01..03: 52 busy, 78 mid, 130 quiet zones; busy zones hold 90% of test trips.
+- **Trade-offs accepted:** WAPE is dominated by busy zones; that is why buckets are reported too.
+- **Expected effect:** Every run writes model and baseline metrics per bucket to `nyc_taxi.ml.model_evaluation` and MLflow.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/training/metrics.py`, `src/nyc_taxi/training/baselines.py`, `tests/test_training.py`
+- **Related:** D-07, D-09
+
+## D-37: Model design
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Local experiments on real 2026-01..03 data (build container, not Databricks). Validation WAPE (03-04..03-17); historical-mean baseline on validation = 0.1954:
+  1. LightGBM on raw counts, 4-week lags only: best 0.2075 (poisson).
+  2. + long-run slot/zone means: 0.2019 (poisson); 0.1983 (L1 objective).
+  3. + weeks-of-history feature: 0.1957; blends with the slot mean: 0.1929–0.1954.
+  4. 1-day horizon (D-33 option b): 0.1960.
+  5. **Predict the correction to the long-run slot mean, L1 objective: 0.1885** (huber 0.1892, squared 0.1940).
+  The test period was also evaluated after steps 1 and 2 (before the switch to validation-only choices), then once for the final design. All three looks are reported here.
+- **Options considered:** (a) Correction model (target = trips − `base_slot_mean`, forecast = max(0, base + output)), candidates L1×{31, 63 leaves}, huber, squared; chosen on validation WAPE; native LightGBM Booster logged with `mlflow.lightgbm` (no pickle) — chosen. (b) Raw-count LightGBM — lost to the historical mean on validation. (c) Keep tuning — risks fitting the small test set.
+- **Decision:** (a). Prediction must go through `nyc_taxi.training.model.predict` (adds the base); the registered model alone outputs the correction.
+- **Factors:** Best validation result; the base carries the stable weekly pattern, trees learn deviations.
+- **Trade-offs accepted:** Consumers of the registered model must add `base_slot_mean` (documented, done in our code).
+- **Expected effect / local test result (2026-03-18..31, final design, not Databricks):** WAPE all 0.1949 vs historical mean **0.1932** vs seasonal naive 0.2386; busy 0.1645 vs **0.1599**; mid **0.4052** vs 0.4188; quiet **0.7394** vs 0.8173. **The model does not beat the historical mean overall or in busy zones on test**, although it did on validation (0.1885 vs 0.1954). It beats seasonal naive in every bucket.
+- **Actual measured effect:** not measured yet (Databricks)
+- **Evidence:** `src/nyc_taxi/training/model.py`, `src/jobs/train_model.py`, `tests/test_training.py::test_model_corrects_base_and_never_negative`, `::test_model_target_is_correction_to_base`
+- **Related:** D-04, D-36, D-38
+
+## D-38: Gate for the first champion
+- **Date:** 2026-11-30 · **Status:** Proposed
+- **Context:** Master prompt: the model must beat both baselines "or I want to know"; registry uses aliases.
+- **Options considered:** (a) Register every trained version; set alias `champion` only if test WAPE beats both baselines overall **and** in the busy bucket — chosen. (b) Always set champion — would ship a model that loses to a lookup table. (c) Gate on overall WAPE only — would ignore busy zones, which hold 90% of trips.
+- **Decision:** (a). With the local results in D-37, this gate would **fail**: the model would be registered without the champion alias. How to proceed is an open question for the owner (Phase 4 log).
+- **Trade-offs accepted:** Phase 5 needs a champion; if the gate fails, a decision is needed first.
+- **Expected effect:** Alias set only on a real win.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/jobs/train_model.py` (gate block)
+- **Related:** D-09, D-36, D-37
+
+## D-39: Install LightGBM from PyPI in the training task (replaces D-16)
+- **Date:** 2026-11-30 · **Status:** Proposed · **Replaces:** D-16
+- **Context:** D-16 chose the serverless ML base environment. Docs (2026-11-30): choosing a managed base environment for job tasks is Beta and done in the UI; the bundle job environment spec has only `environment_version` and `dependencies`. Phase 0 measured that PyPI is reachable from the workspace.
+- **Options considered:** (a) Standard environment version 6 + `dependencies: [lightgbm==4.6.0]` in the bundle — chosen; all in code. (b) ML environment via the UI — not reproducible from the repo. (c) scikit-learn `HistGradientBoostingRegressor` — no install, but D-37 results were obtained with LightGBM.
+- **Decision:** (a). mlflow-skinny 3.12.0 (in environment 6) logged and reloaded a LightGBM model locally (build container test).
+- **Trade-offs accepted:** Install time on each run (not measured); depends on PyPI staying reachable.
+- **Expected effect:** `import lightgbm` works in the `train_model` task.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `resources/training_job.yml`; docs https://docs.databricks.com/aws/en/compute/serverless/dependencies , https://docs.databricks.com/aws/en/dev-tools/bundles/resources (job.environments.spec)
+- **Related:** D-16, D-19

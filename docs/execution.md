@@ -44,6 +44,7 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 | Run one pipeline update (bronze → silver → gold) | `databricks bundle run nyc_taxi_etl` |
 | Rebuild every table from scratch (re-reads all files) | `databricks bundle run nyc_taxi_etl --full-refresh-all` |
 | Count layers + run checks → `raw.pipeline_run_report` | `databricks bundle run pipeline_report` |
+| Build features, train, evaluate, register (Phase 4) | `databricks bundle run train_model` |
 
 `databricks bundle destroy` removes jobs but **cannot** remove the schemas or Volume (`prevent_destroy`, D-18), and the catalog is not managed by the bundle at all (D-23).
 
@@ -64,7 +65,8 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   ├── smoke_job.yml             # Phase 1 smoke test job (D-19)
 │   ├── landing_inventory_job.yml # Phase 2 landing inventory job (D-25)
 │   ├── pipeline.yml              # the Lakeflow pipeline nyc_taxi_etl (serverless, root_path src/) (D-28)
-│   └── pipeline_report_job.yml   # Phase 3 report job, gets the pipeline id from the bundle (D-30)
+│   ├── pipeline_report_job.yml   # Phase 3 report job, gets the pipeline id from the bundle (D-30)
+│   └── training_job.yml          # Phase 4: build_features -> train_model (lightgbm from PyPI, D-39)
 ├── src/
 │   ├── nyc_taxi/                 # importable package, pure Python, unit-tested (D-19)
 │   │   ├── config.py             # every UC name, Volume folder and file name
@@ -73,15 +75,23 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   │   ├── transforms/
 │   │   │   ├── trips.py          # standardize, rules, flag/split silver vs quarantine, zones (D-26, D-27)
 │   │   │   └── gold.py           # zone_hour_demand, daily_borough_summary (D-28)
-│   │   ├── features/             # (planned, Phase 4)
-│   │   ├── training/             # (planned, Phase 4)
+│   │   ├── features/
+│   │   │   ├── build.py          # dense grid, lags, rolling + long-run means, calendar; FEATURES, BASE (D-34)
+│   │   │   └── calendar.py       # US holidays by rule, DST gap hours (zoneinfo)
+│   │   ├── training/
+│   │   │   ├── splits.py         # time split (D-35)
+│   │   │   ├── metrics.py        # MAE, RMSE, WAPE, volume buckets, evaluate (D-36)
+│   │   │   ├── baselines.py      # seasonal naive, historical mean (D-36)
+│   │   │   └── model.py          # LightGBM correction model: fit / predict (D-37)
 │   │   └── scoring/              # (planned, Phase 5)
 │   ├── pipeline/
 │   │   └── nyc_taxi_pipeline.py  # dataset definitions only (pyspark.pipelines as dp)
 │   └── jobs/
 │       ├── smoke_import.py       # Phase 1 smoke test entry point
 │       ├── landing_inventory.py  # Phase 2 landing inventory entry point
-│       └── pipeline_report.py    # Phase 3 report entry point
+│       ├── pipeline_report.py    # Phase 3 report entry point
+│       ├── build_features.py     # Phase 4 task 1
+│       └── train_model.py        # Phase 4 task 2
 ├── scripts/
 │   ├── create_catalog.sql        # one-time catalog creation, run in SQL editor (D-23)
 │   ├── gen_callgraph.py          # writes docs/callgraph.md (pyan3)
@@ -119,8 +129,9 @@ flowchart LR
     VOL --> GO
     VOL --> GD
     GO --> REP["pipeline_report job → raw.pipeline_run_report"]
-    GO --> FE["ml features (Phase 4)"]:::planned --> TR["training + MLflow (Phase 4)"]:::planned
-    TR --> RG["UC registry: champion / challenger (Phase 4-5)"]:::planned --> SC["batch scoring (Phase 5)"]:::planned
+    GO --> FE["ml.zone_hour_features"] --> TR["train_model: baselines + LightGBM, MLflow"]
+    TR --> EV["ml.model_evaluation"]
+    TR --> RG["UC registry ml.zone_demand_lgbm<br/>alias champion only if gate passes"] --> SC["batch scoring (Phase 5)"]:::planned
     REPLAY["replay job: move 1 month replay → landing (Phase 5)"]:::planned --> VOL
     classDef planned stroke-dasharray: 5 5
 ```
@@ -179,6 +190,18 @@ Starting point: `landing/yellow` holds 2026-01..03 (Phase 2); no pipeline tables
    borough, ≥ 4 boroughs per day, gold trip sum = silver rows), appends one row to `raw.pipeline_run_report`,
    prints JSON, and fails if any check fails.
 
+## Single-run walkthrough: Phase 4 training job
+
+`databricks bundle run train_model` runs two serverless Python tasks:
+1. **build_features** (Standard env 6): reads `gold.zone_hour_demand` and the silver date range; builds the dense grid
+   (every zone seen in gold × every local hour, zeros filled, DST gap hours removed); adds features (all ≥ 168 h old);
+   writes `ml.zone_hour_features` with CTAS + `timestampNtz` feature; prints rows, zero rows, skipped hours, holidays.
+2. **train_model** (Standard env 6 + `lightgbm==4.6.0` from PyPI): reads the feature table into pandas; `time_split`;
+   volume buckets from train; fits 4 candidates on train with early stopping on validation (nested MLflow runs under
+   `/Users/<you>/nyc_taxi_demand`); refits the best on train+val; predicts test with the model and both baselines;
+   logs metrics per model × bucket; registers the Booster as `nyc_taxi.ml.zone_demand_lgbm` (new version each run);
+   sets alias `champion` only if the D-38 gate passes; appends rows to `ml.model_evaluation`; prints JSON.
+
 ## Function call graph
 
 Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
@@ -191,6 +214,9 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
   `yellow_trips` → `trips.valid_trips`; `yellow_trips_quarantine` → `trips.quarantined_trips`; `taxi_zones` → `trips.clean_zones`;
   `zone_hour_demand` / `daily_borough_summary` → `_zones_from_file` (→ `trips.clean_zones`) and `gold.*`
 - `jobs.pipeline_report.main` → `pipeline_checks.check_run`; `Names.table`
+- `jobs.build_features.main` → `calendar.nonexistent_local_hours`, `calendar.holidays_between`, `build.dense_demand` → `build.add_features`
+- `jobs.train_model.main` → `splits.time_split`, `metrics.volume_buckets`, `model.fit` / `model.predict` (→ `model.to_xy`),
+  `baselines.seasonal_naive`, `baselines.historical_mean`, `metrics.evaluate` (→ `mae`, `rmse`, `wape`)
 - PowerShell scripts are not in the graph (pyan3 reads Python only).
 
 ## Key functions
@@ -222,6 +248,16 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | `check_run` | `src/nyc_taxi/pipeline_checks.py` | Accounting, bronze vs landed per month, quiet/busy hour, gold borough coverage, gold trip sum = silver | counts | list of problems |
 | `_zones_from_file` | `src/pipeline/nyc_taxi_pipeline.py` | Zone lookup from the Volume CSV for `taxi_zones` and both gold tables (D-32) | — | DataFrame |
 | `main` | `src/jobs/pipeline_report.py` | Phase 3 report | `--src-root`, `--catalog`, `--pipeline-id` | row in `raw.pipeline_run_report`, JSON; error on failure |
+| `dense_demand` | `src/nyc_taxi/features/build.py` | Zone × local-hour grid, zeros filled, gap hours skipped | gold, zone ids, start, end, skip hours | DataFrame |
+| `add_features` | `src/nyc_taxi/features/build.py` | Lags, rolling, long-run means, `base_slot_mean`, calendar | dense grid, holidays | DataFrame |
+| `nonexistent_local_hours` | `src/nyc_taxi/features/calendar.py` | Wall-clock hours that do not exist in a time zone | start, end, tz | list of datetimes |
+| `us_federal_holidays`, `holidays_between` | `src/nyc_taxi/features/calendar.py` | Holiday dates by rule | year / date range | dates |
+| `time_split` | `src/nyc_taxi/training/splits.py` | Warm-up / train / val / test dates | first, last day | `Split` |
+| `volume_buckets`, `evaluate`, `mae`, `rmse`, `wape` | `src/nyc_taxi/training/metrics.py` | Buckets from train; metrics overall and per bucket | DataFrames / arrays | dict / list / float |
+| `seasonal_naive`, `historical_mean` | `src/nyc_taxi/training/baselines.py` | Baseline forecasts | DataFrames | Series |
+| `fit`, `predict`, `to_xy` | `src/nyc_taxi/training/model.py` | Train the correction model; forecast = max(0, base + output) | DataFrames, params | Booster / array |
+| `main` | `src/jobs/build_features.py` | Phase 4 task 1 | `--src-root`, `--catalog` | `ml.zone_hour_features`, JSON |
+| `main` | `src/jobs/train_model.py` | Phase 4 task 2 | `--src-root`, `--catalog`, `--alias` | MLflow runs, UC model version, `ml.model_evaluation`, JSON |
 | `download_tlc.ps1` | `scripts/` | Download + verify + manifest | `-Months`, `-Service`, `-OutDir`, `-Force` | files, `manifest.csv` |
 | `upload_to_volume.ps1` | `scripts/` | Upload to landing or replay; guards against a month in both | `-Months`, `-Target`, `-Catalog`, `-DbProfile`, `-LocalDir`, `-IncludeReference`, `-Force` | files in Volume |
 
@@ -249,8 +285,17 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 
 ## ML flow
 
-(planned, Phase 4–5) Schema `nyc_taxi.ml` exists. Features, split dates, model, aliases `champion`/`challenger`
-and the promotion gate (D-09) are not built yet. Training runs on the serverless ML environment (D-16).
+- **Target:** trips per pickup zone per local hour (D-07). **Horizon:** 7 days (D-33).
+- **Feature table:** `nyc_taxi.ml.zone_hour_features`, key (`pu_location_id`, `pickup_hour`); `FEATURES` in `features/build.py` (17 columns);
+  `base_slot_mean` = leak-free long-run mean of the same zone × weekday × hour (D-34, D-37).
+- **Split (D-35)** for 2026-01..03: train 01-08..03-03, validation 03-04..03-17, test 03-18..03-31.
+- **Baselines (D-36):** seasonal naive (same hour last week), historical mean (zone × weekday × hour, fit period).
+- **Model (D-37):** LightGBM learns `trip_count − base_slot_mean`; forecast = max(0, base + output); L1 objective; best of 4 candidates on validation.
+- **Tracking:** MLflow experiment `/Users/<you>/nyc_taxi_demand`; parent run + one nested run per candidate.
+- **Registry:** Unity Catalog `nyc_taxi.ml.zone_demand_lgbm`; aliases `champion` / `challenger` (no stages, D-04).
+  First champion only if the D-38 gate passes. Promotion gate for retraining: D-09 (Phase 5).
+- **Results table:** `nyc_taxi.ml.model_evaluation` (append; one row per model × bucket per run).
+- **Environment:** Standard serverless env 6 + `lightgbm==4.6.0` from PyPI (D-39; replaces D-16).
 
 ## Failure paths
 
@@ -275,6 +320,10 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | Fail rule broken (`source_file_present`, `location_id_present`) | update fails naming the expectation | nothing written for that dataset | inspect the source file / zone CSV; fix and rerun |
 | Report run before the first real update | `pipeline_report`: "These tables do not exist yet … Run the pipeline update first" | job fails, nothing written | `databricks bundle run nyc_taxi_etl`, then the report |
 | Gold built from an unfinished input (**happened 2026-11-29**, update 989067dc) | all boroughs null; daily_borough_summary one row per day; report said ok (checks missing then) | wrong gold, no error | gold reads zones from the CSV (D-32); report now fails on null boroughs, < 4 boroughs/day, or gold trips ≠ silver rows |
+| `lightgbm` install fails in `train_model` | task fails at environment setup | no training | check PyPI reachability; D-39 fallback options |
+| Too few days for the split | `time_split`: "not enough days" | task fails | land more months (needs ≥ 7 + 14 + 14 + some train days) |
+| Model registration refused | `train_model` fails at `log_model(registered_model_name=...)` | MLflow run exists, no model version | read the error; check UC privileges on schema `ml` |
+| Gate fails (model not better than baselines) | JSON `gate.passed: false`; `registered.alias_set: null` | version registered, **no alias set** | owner decision (Phase 4 open item) |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
 | Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
 | Second pipeline started | Free Edition: one active pipeline per type | start refused | stop the other pipeline update first |
@@ -304,6 +353,14 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
 | `QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES` | 8 / 4 / 1 rules | `transforms/trips.py` | pipeline expectations, `flag_trips`, `pipeline_report` |
 | pipeline `serverless`, `continuous`, `channel` | `true`, `false`, `CURRENT` | `resources/pipeline.yml` | Lakeflow |
 | pipeline `development` | `true` (preset `pipelines_development`, D-22) | `databricks.yml` | Lakeflow: no automatic retries (D-29) |
+| `HORIZON_HOURS` | `168` | `config.py` | `features/build.py` (rolling windows, min feature age) |
+| `LOCAL_TZ` | `America/New_York` | `config.py` | `build_features.py` (DST gap hours) |
+| `TABLE_FEATURES`, `TABLE_MODEL_EVALUATION`, `REGISTERED_MODEL`, `ALIAS_*`, `EXPERIMENT_NAME` | see `config.py` | `config.py` | Phase 4 jobs |
+| `CANDIDATES`, `BASE_PARAMS`, `MAX_ROUNDS`, `EARLY_STOP` | 4 candidates; lr 0.05; 2000; 50 | `training/model.py` | `train_model.py` |
+| `BUSY_SHARE`, `MID_SHARE` | 0.20, 0.30 | `training/metrics.py` | `volume_buckets` |
+| `time_split` warm-up / val / test days | 7 / 14 / 14 | `training/splits.py` | `train_model.py` |
+| job parameter `--alias` | `champion` | `resources/training_job.yml` | `train_model.py` (alias set only if gate passes) |
+| task dependency | `lightgbm==4.6.0` | `resources/training_job.yml` | serverless env `ml` (D-39) |
 | job parameter `--pipeline-id` | `${resources.pipelines.nyc_taxi_etl.id}` | `resources/pipeline_report_job.yml` | `pipeline_report.py` (event log) |
 | `TABLE_LANDING_INVENTORY` | `landing_inventory` (schema `raw`) | `config.py` | `landing_inventory.py` |
 | `download_tlc.ps1 -OutDir` | `<repo>\data\tlc` | script param | download target; use a folder outside OneDrive |
@@ -320,7 +377,9 @@ and the promotion gate (D-09) are not built yet. Training runs on the serverless
   add a `TABLE_*` name in `config.py`; add a `@dp.materialized_view` in `src/pipeline/nyc_taxi_pipeline.py` that calls it;
   run `python scripts/gen_callgraph.py`; deploy; validate-only; run.
 - **A new quality rule:** add it to `QUARANTINE_RULES` or `WARN_RULES` in `transforms/trips.py` with a test; log the choice in `docs/decisions.md`.
-- **A new feature:** (planned, Phase 4)
+- **A new feature:** add the column in `features/build.py::add_features`, add its minimum age to `FEATURE_MIN_AGE_HOURS`
+  (must be ≥ `HORIZON_HOURS`; a test enforces it) and its name to `FEATURES`; add a test in `tests/test_features.py`;
+  run `python scripts/gen_callgraph.py`; deploy; `databricks bundle run train_model`.
 - **A new schema or Volume:** add it to `resources/uc.yml` (with `prevent_destroy: true`) and to `config.py`; `tests/test_config.py` will fail until both match.
 
 ---
@@ -511,3 +570,37 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: approved D-26, D-27, D-29, D-30, D-31 (2026-11-30)
 - [x] Owner: approved D-28, D-32 (2026-11-30)
 - [ ] Owner: merge `phase-2-landing`, then `phase-3-pipeline`, into `main` on GitHub
+
+### Phase 4: features, baselines, model (2026-11-30)
+
+**Built:** `src/nyc_taxi/features/{build,calendar}.py`, `src/nyc_taxi/training/{splits,metrics,baselines,model}.py`,
+`src/jobs/{build_features,train_model}.py`, `resources/training_job.yml`; tests `test_features.py`, `test_calendar.py`,
+`test_training.py`; dev deps lightgbm 4.6.0, pandas 2.3.3, mlflow-skinny 3.12.0. Decisions D-33 to D-39 (Proposed); D-16 superseded.
+**Files:** the above, plus `src/nyc_taxi/config.py`, `pyproject.toml`, `docs/*`.
+**Commit:** see `git log` for the commit that adds this section.
+
+**Key numbers (local, build container, real 2026-01..03 files; NOT Databricks):**
+- Feature table: 561,340 rows (260 zones × 2,159 local hours); 205,948 zero rows; skipped 2026-03-08 02:00.
+- Experiments, validation WAPE (historical mean on validation = 0.1954): raw-count model 0.2075 → + long-run means 0.2019
+  → L1 objective 0.1983 → 1-day horizon 0.1960 → **correction model, L1: 0.1885** (chosen).
+- Test (03-18..03-31), final design: WAPE all **0.1949** (historical mean 0.1932, seasonal naive 0.2386); busy 0.1645 (0.1599 / 0.1975);
+  mid 0.4052 (0.4188 / 0.5208); quiet 0.7394 (0.8173 / 0.9871). **Model beats seasonal naive everywhere; beats historical mean only in
+  mid and quiet zones; loses overall (by 0.9%) and in busy zones.** The D-38 gate would fail.
+- Test was looked at 3 times (after experiments 1 and 2, then the final design); method choices after that used validation only.
+- Local checks: ruff passed; 58 tests passed.
+- Databricks training run: not measured yet.
+
+**Problems and fixes:**
+- Main merged only up to Phase 1 on GitHub (phases 2–3 unmerged); Phase 4 built on `phase-3-pipeline`.
+- Pandas categorical zone column broke MLflow input schema (local test); zone kept as int with `categorical_feature`.
+- Choosing the ML environment for a job task is not possible in bundle YAML (docs); LightGBM from PyPI instead (D-39).
+- ANSI divide-by-zero risk in the 4-week mean when no lag exists; guarded with `when(size > 0)`.
+
+**Open items:** owner decision on how to proceed given the model does not beat the historical mean overall (see chat);
+Databricks run of `train_model`; owner approval of D-33 to D-39; merge phases 2 and 3.
+
+**Next actions**
+- [ ] Owner: decide the champion question (options in chat)
+- [ ] Owner: `databricks bundle deploy`, `databricks bundle run train_model` — send JSON
+- [ ] Fill D-33 to D-39 measured effects and `reports/metrics.csv` from the run
+- [ ] Owner: approve or change D-33 to D-39
