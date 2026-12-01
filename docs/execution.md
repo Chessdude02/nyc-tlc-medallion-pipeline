@@ -705,7 +705,12 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 - **Databricks run 1 (2026-04)**, completed: WAPE all / busy / mid / quiet — LightGBM **0.1850 / 0.1557 / 0.3995 / 0.8426**;
   historical mean (refit) 0.1929 / 0.1614 / 0.4282 / 0.8766; champion as deployed (HM v4) 0.1988 / 0.1667 / 0.4397 / 0.8892;
   seasonal naive 0.2133 / 0.1773 / 0.4857 / 0.9851. Gate: +4.1% overall, −3.5% busy → promote. replay_log 05:31:44Z → 05:37:00Z.
-  Matches the local simulation to the third decimal. Champion version / scored rows not yet pasted.
+  Matches the local simulation to the third decimal. Scoring: 43,680 rows for 2026-05-01..07 from **v5 (LightGBM)** → promotion confirmed.
+- **Databricks run 2 (2026-05)**, completed (05:10:14Z → 05:18:30Z, ≈8.3 min): LightGBM **0.1950 / 0.1681 / 0.3904 / 0.7625**;
+  historical mean 0.2075 / 0.1779 / 0.4136 / 0.8780; champion as deployed (v5) 0.2011 / 0.1729 / 0.3971 / 0.8396; seasonal naive
+  all 0.2581, busy 0.2220. Gate: +6.0% overall, −5.5% busy → promote → v6 champion; scored 2026-06-01..07 (43,680 rows).
+- **Finding:** v5 and the run-2 backtest model were trained on the same months but differ by 3.1% WAPE (candidate choice / rounds).
+  Run-to-run noise is larger than the 1.4% the 2% gate was based on; revisit D-43 after run 3.
 
 **Problems and fixes:**
 - Serverless auto-retries tasks by default (docs) and this cannot be switched off in bundle YAML → every replay task made safe to repeat (D-41).
@@ -733,10 +738,10 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 
 **Resume steps, in order:**
 1. `git fetch origin` then `git checkout phase-5-replay` then `git pull` (repo folder; preferably moved out of OneDrive).
-2. Confirm run 1 scoring in the SQL editor:
+2. (done 2026-12-01) Confirm run 1 scoring in the SQL editor:
    `SELECT model_version, model_type, count(*) rows, round(sum(predicted_trips)) trips, min(pickup_hour), max(pickup_hour) FROM nyc_taxi.gold.demand_predictions GROUP BY 1, 2;`
    Expect 43,680 rows, `lightgbm_correction`, 2026-05-01 00:00 → 05-07 23:00.
-3. Run 2 (2026-05): `databricks bundle run replay_retrain`; then
+3. (done 2026-12-01) Run 2 (2026-05): `databricks bundle run replay_retrain`; then
    `SELECT model, bucket, round(wape, 4) wape FROM nyc_taxi.ml.model_evaluation WHERE split = 'eval_2026-05' ORDER BY model, bucket;`
    and `SELECT * FROM nyc_taxi.ml.replay_log ORDER BY month;`
 4. Run 3 (2026-06): same command; expect `pipeline_update` to fail once on the new `request_source` column and pass on its retry (D-29).
