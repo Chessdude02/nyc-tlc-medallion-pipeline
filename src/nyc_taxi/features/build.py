@@ -77,6 +77,26 @@ def dense_demand(
     )
 
 
+def with_future_hours(
+    dense: DataFrame, zone_ids: list[int], start: datetime, end: datetime, skip_hours: list[datetime]
+) -> DataFrame:
+    """Append rows for future hours (start..end) with trip_count NULL, for scoring (D-44).
+
+    NULL, not 0: window features ignore NULLs, so future rows never feed into other rows' lags.
+    """
+    spark = dense.sparkSession
+    hours = spark.sql(
+        f"SELECT explode(sequence(TIMESTAMP_NTZ'{start:%Y-%m-%d %H:%M:%S}', "
+        f"TIMESTAMP_NTZ'{end:%Y-%m-%d %H:%M:%S}', INTERVAL 1 HOUR)) AS pickup_hour"
+    )
+    if skip_hours:
+        skip = [F.lit(h).cast("timestamp_ntz") for h in skip_hours]
+        hours = hours.filter(~F.col("pickup_hour").isin(*skip))
+    zones = spark.createDataFrame([(int(z),) for z in zone_ids], "pu_location_id int")
+    future = zones.crossJoin(hours).withColumn("trip_count", F.lit(None).cast("int"))
+    return dense.unionByName(future)
+
+
 def add_features(dense: DataFrame, holidays: list[date]) -> DataFrame:
     """Lag, rolling and calendar features. Uses an hour index so DST gaps do not shift lags."""
     df = dense.withColumn("hour_idx", F.expr(f"timestampdiff(HOUR, {_ORIGIN}, pickup_hour)"))

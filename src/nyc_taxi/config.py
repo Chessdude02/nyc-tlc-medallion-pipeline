@@ -92,3 +92,9 @@ REGISTERED_MODEL = "zone_demand_lgbm"  # schema ml -> nyc_taxi.ml.zone_demand_lg
 ALIAS_CHAMPION = "champion"
 ALIAS_CHALLENGER = "challenger"
 EXPERIMENT_NAME = "nyc_taxi_demand"  # created under /Users/<current user>/
+
+# ---------- Replay + retraining (Phase 5) ----------
+TABLE_REPLAY_LOG = "replay_log"  # schema ml: one row per replayed month (D-41)
+TABLE_PREDICTIONS = "demand_predictions"  # schema gold: batch forecasts from the champion (D-44)
+MIN_WAPE_GAIN = 0.02  # challenger must cut overall WAPE by >= 2% relative (D-43)
+MAX_BUSY_REGRESSION = 0.01  # and may not be > 1% relative worse in the busy bucket (D-43)

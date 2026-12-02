@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> dict:
     from nyc_taxi import config
     from nyc_taxi.features.build import FEATURES
     from nyc_taxi.registry import forecasters
-    from nyc_taxi.training import baselines, metrics, model
+    from nyc_taxi.training import baselines, metrics, model, workflow
     from nyc_taxi.training.splits import time_split
 
     spark = SparkSession.builder.getOrCreate()
@@ -65,17 +65,14 @@ def main(argv: list[str] | None = None) -> dict:
         mlflow.log_params({f"split_{k}": v for k, v in split.as_dict().items()})
         mlflow.log_params({"features": ",".join(FEATURES), "horizon_hours": config.HORIZON_HOURS})
 
-        # 1) candidate search on validation
-        best = None
-        for cand in model.CANDIDATES:
+        # 1) candidate search on validation (shared with the retraining job, D-42)
+        def log_candidate(cand, v_wape, best_iteration):
             with mlflow.start_run(run_name=f"cand_{cand['objective']}_{cand['num_leaves']}", nested=True):
-                b = model.fit(train, cand, model.MAX_ROUNDS, val)
-                v_wape = metrics.wape(val["trip_count"], model.predict(b, val))
                 mlflow.log_params(cand)
-                mlflow.log_metrics({"val_wape": v_wape, "best_iteration": b.best_iteration})
-                if best is None or v_wape < best[0]:
-                    best = (v_wape, cand, b.best_iteration)
-        val_wape, params, rounds = best
+                mlflow.log_metrics({"val_wape": v_wape, "best_iteration": best_iteration})
+
+        chosen = workflow.choose_candidate(train, val, log_candidate)
+        val_wape, params, rounds = chosen["val_wape"], chosen["params"], chosen["rounds"]
         results["chosen"] = {**params, "rounds": rounds, "val_wape": val_wape}
 
         # 2) refit on train+val with the chosen settings, evaluate once on test
