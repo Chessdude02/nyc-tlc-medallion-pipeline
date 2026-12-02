@@ -63,3 +63,20 @@ replay_2026-05,2026-12-01,5,eval_seasonal_naive_busy,2026-05,,,,wape,0.222,ml.mo
 replay_2026-05,2026-12-01,5,replay_run,2026-05,,,496,land_to_complete_s,496,ml.model_evaluation split=eval_2026-05 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:10:14Z completed 05:18:30Z; gold.demand_predictions v6
 replay_2026-04,2026-12-01,5,batch_score,2026-05-01..07,,43680,,predicted_trips_sum,857997,gold.demand_predictions model_version 5 (lightgbm_correction)
 replay_2026-05,2026-12-01,5,batch_score,2026-06-01..07,,43680,,predicted_trips_sum,869918,gold.demand_predictions model_version 6 (lightgbm_correction)
+replay_2026-06,2026-12-02,5,eval_champion_deployed_all,2026-06,,,,wape,0.2028,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_champion_deployed_busy,2026-06,,,,wape,0.1683,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_champion_deployed_mid,2026-06,,,,wape,0.5357,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_champion_deployed_quiet,2026-06,,,,wape,1.5056,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_historical_mean_all,2026-06,,,,wape,0.2181,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_historical_mean_busy,2026-06,,,,wape,0.1762,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_historical_mean_mid,2026-06,,,,wape,0.5922,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_historical_mean_quiet,2026-06,,,,wape,2.0703,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_lightgbm_all,2026-06,,,,wape,0.2117,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_lightgbm_busy,2026-06,,,,wape,0.1727,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_lightgbm_mid,2026-06,,,,wape,0.5658,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_lightgbm_quiet,2026-06,,,,wape,1.8789,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_seasonal_naive_all,2026-06,,,,wape,0.2468,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,eval_seasonal_naive_busy,2026-06,,,,wape,0.2118,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,replay_run,2026-06,,,401,land_to_complete_s,401,ml.model_evaluation split=eval_2026-06 (owner SQL, 4-dp); replay_log landed 2026-12-01T05:23:29Z completed 05:30:10Z
+replay_2026-06,2026-12-02,5,silver_rows_after_replay,2026-01..2026-06,,22381388,,rows_with_request_source,1012907,owner SQL on silver.yellow_trips
+forward_forecast_v5,2026-12-02,5,forward_forecast,2026-05-01..07,892351,43680,,wape,0.1671,gold.demand_predictions v5 vs gold.zone_hour_demand; predicted 857997 vs actual 892351

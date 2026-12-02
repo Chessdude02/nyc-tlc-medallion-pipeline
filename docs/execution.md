@@ -711,18 +711,30 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
   all 0.2581, busy 0.2220. Gate: +6.0% overall, −5.5% busy → promote → v6 champion; scored 2026-06-01..07 (43,680 rows).
 - **Finding:** v5 and the run-2 backtest model were trained on the same months but differ by 3.1% WAPE (candidate choice / rounds).
   Run-to-run noise is larger than the 1.4% the 2% gate was based on; revisit D-43 after run 3.
+- **Forward forecast check:** v5's forecast for 2026-05-01..07, made before May landed: WAPE **0.1671**; predicted 857,997 vs
+  actual 892,351 trips (−3.9%).
+- **Databricks run 3 (2026-06)**, completed (05:23:29Z → 05:30:10Z, ≈6.7 min) with the new `request_source` column: LightGBM
+  0.2117 / 0.1727 / 0.5658 / 1.8789; historical mean 0.2181 / 0.1762 / 0.5922 / 2.0703; **champion as deployed (v6) 0.2028 /
+  0.1683 / 0.5357 / 1.5056**; seasonal naive all 0.2468, busy 0.2118. Gate: +2.9% overall, −2.0% busy → promoted, though the
+  deployed v6 was 4.4% better on the same month (proposal D-46). Silver: 22,381,388 rows, 1,012,907 with `request_source`.
+  Whether the pipeline task needed its retry was not captured.
+- **June drift (local analysis of the real files, zones bucketed by Jan–Mar volume):** quiet-zone trips May 61,920 → June
+  27,531 (−56%); mid 323,677 → 256,113 (−21%); busy −4%; vendor 1 805,221 → 613,145 (−24%). 26% of June trips carry
+  `request_source` (mostly `HV0003`), 67% of quiet-zone June trips. Cause not known from the data; reported as an unexplained shift.
+  It explains quiet-bucket WAPE > 1 in June.
 
 **Problems and fixes:**
 - Serverless auto-retries tasks by default (docs) and this cannot be switched off in bundle YAML → every replay task made safe to repeat (D-41).
 - The Phase 2 landing inventory would make the pipeline report fail after a new month lands → inventory re-runs in the job.
 
-**Open items:** owner approval of D-41 to D-45; 3 replay runs on Databricks (2026-04, -05, -06).
+**Open items:** owner approval of D-41 to D-45 and D-46 (gate fix); if D-46 is approved, reset `champion` to v6; merge `phase-5-replay`.
 
 **Next actions**
 - [x] Owner: `databricks bundle validate`, `databricks bundle deploy`
 - [x] Owner: run 1 (2026-04) — completed; LightGBM passed the gate
-- [ ] Runs 2 and 3 after reviewing run 1 (run 3 = 2026-06, expect one pipeline retry for the new column)
-- [ ] Fill D-41 to D-45 measured effects and `reports/metrics.csv`
+- [x] Runs 2 and 3 (2026-05, 2026-06) completed
+- [x] Fill D-41 to D-45 measured effects and `reports/metrics.csv` (runs 1–3)
+- [ ] Owner: decide D-46
 - [ ] Owner: approve or change D-41 to D-45
 
 #### Checkpoint 2026-11-30 (paused mid-Phase 5) — resume here
@@ -744,7 +756,7 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 3. (done 2026-12-01) Run 2 (2026-05): `databricks bundle run replay_retrain`; then
    `SELECT model, bucket, round(wape, 4) wape FROM nyc_taxi.ml.model_evaluation WHERE split = 'eval_2026-05' ORDER BY model, bucket;`
    and `SELECT * FROM nyc_taxi.ml.replay_log ORDER BY month;`
-4. Run 3 (2026-06): same command; expect `pipeline_update` to fail once on the new `request_source` column and pass on its retry (D-29).
+4. (done 2026-12-01) Run 3 (2026-06): same command; expect `pipeline_update` to fail once on the new `request_source` column and pass on its retry (D-29).
 5. Record runs 2–3 in D-41..D-45, `reports/metrics.csv`, this log; owner approves D-41..D-45; merge `phase-5-replay`; Phase 6.
 
 **Pending owner decisions:** approve or change D-41 to D-45.
