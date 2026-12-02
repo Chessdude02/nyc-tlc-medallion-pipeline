@@ -545,9 +545,9 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: `databricks bundle deploy`, `databricks bundle run smoke_import` — PASS
 - [x] D-21 measured (first CI run green)
 - [x] Fill measured effect of D-18, D-19, D-22, D-23
-- [ ] Owner: merge `phase-1-scaffold` into `main`
+- [x] Owner: merge `phase-1-scaffold` into `main` (done, PR #6)
 - [x] Owner: approved D-18 to D-23 (2026-11-29)
-- [ ] Phase 2 after "go"
+- [x] Phase 2 after "go"
 
 ### Phase 2: landing data (2026-11-29)
 
