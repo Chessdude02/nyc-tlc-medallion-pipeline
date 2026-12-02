@@ -664,6 +664,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Never replace a model with one that did worse on the same month; uses data the job already computes (`champion_deployed`).
 - **Trade-offs accepted:** Champion changes less often; when the deployed champion is a stale historical mean (first run only), the comparison favours the challenger — acceptable once.
 - **Expected effect:** June decision flips to "keep"; April and May unchanged.
-- **Actual measured effect:** not measured yet
+- **Actual measured effect:** (filled 2026-12-02) Rule applied to the 3 real months: promote, promote, keep (test). Live state corrected by the owner: `champion` → v6, `challenger` → v7; `--only batch_score` re-scored 2026-07-01..07 with v6. `gold.demand_predictions` now: v5 = 2026-05-01..07 (43,680 rows), v6 = 2026-06-01..07 + 2026-07-01..07 (87,360 rows); no v7 rows. The new rule has not yet decided a fresh month on Databricks (no held-back months left).
 - **Evidence:** `src/nyc_taxi/training/gate.py::champion_decision`, `src/jobs/retrain_evaluate.py`, `tests/test_replay.py::test_champion_decision_on_the_real_replay_months`; `ml.model_evaluation` splits `eval_2026-04/05/06` (`reports/metrics.csv` run_ids `replay_2026-04/05/06`)
 - **Related:** D-42, D-43

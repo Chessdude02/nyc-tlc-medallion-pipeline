@@ -734,7 +734,13 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 - (2026-12-02) D-41 to D-46 approved. D-46 implemented (`champion_decision`); test replays the 3 real months: promote, promote, keep.
   73 tests pass locally.
 
-**Open items:** correct the live registry (champion → v6) and re-score 2026-07-01..07; confirm pipeline retry on run 3; merge `phase-5-replay`.
+- (2026-12-02) Live state corrected: `champion` → v6, `challenger` → v7 (CLI `set-alias`); `databricks bundle run replay_retrain
+  --only batch_score` re-scored 2026-07-01..07 with v6. Predictions now: v5 = May 1–7 (43,680), v6 = June 1–7 + July 1–7 (87,360).
+  The alias listing (`registered-models get`) output was not pasted; the predictions table shows v6 was used.
+
+**Phase 5 status:** done. All 3 held-back months replayed; D-41 to D-46 decided.
+
+**Open items:** whether the June pipeline task needed its retry (D-29) was not captured; merge `phase-5-replay`.
 
 **Next actions**
 - [x] Owner: `databricks bundle validate`, `databricks bundle deploy`
@@ -742,7 +748,8 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 - [x] Runs 2 and 3 (2026-05, 2026-06) completed
 - [x] Fill D-41 to D-45 measured effects and `reports/metrics.csv` (runs 1–3)
 - [x] Owner: approved D-41 to D-46 (2026-12-02)
-- [ ] Owner: deploy; set `champion` → v6 (and `challenger` → v7 if v7 is the June LightGBM); re-score with `--only batch_score`; send the predictions query
+- [x] Owner: deploy; set `champion` → v6, `challenger` → v7; re-scored July with v6 (2026-12-02)
+- [ ] Phase 6 after "go"
 - [ ] Owner: merge `phase-5-replay` into `main`
 
 #### Checkpoint 2026-11-30 (paused mid-Phase 5) — resume here
