@@ -81,3 +81,15 @@ replay_2026-06,2026-12-02,5,replay_run,2026-06,,,401,land_to_complete_s,401,ml.m
 replay_2026-06,2026-12-02,5,silver_rows_after_replay,2026-01..2026-06,,22381388,,rows_with_request_source,1012907,owner SQL on silver.yellow_trips
 forward_forecast_v5,2026-12-02,5,forward_forecast,2026-05-01..07,892351,43680,,wape,0.1671,gold.demand_predictions v5 vs gold.zone_hour_demand; predicted 857997 vs actual 892351
 rescore_2026-07_v6,2026-12-02,5,batch_score_rescore,2026-07-01..07,,43680,,model_version,6,gold.demand_predictions after D-46 correction (v6 total 87360 rows incl. 2026-06-01..07)
+billing_to_2026-12-01,2026-12-01,6,sku_jobs_serverless,2026-11-28..2026-12-01,,,,DBU,12.91,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,sku_serverless_sql,2026-11-28..2026-12-01,,,,DBU,5.42,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,sku_storage,2026-11-28..2026-12-01,,,,DSU,1.89,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,sku_all_purpose_serverless,2026-11-28..2026-12-01,,,,DBU,0.17,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,sku_real_time_inference,2026-11-28..2026-12-01,,,,DBU,0.1,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,pipeline_nyc_taxi_etl,2026-11-28..2026-12-01,,,,DBU,6.26,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,job_replay_retrain,2026-11-28..2026-12-01,,,,DBU,3.21,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,job_train_model,2026-11-28..2026-12-01,,,,DBU,1.33,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,job_pipeline_report,2026-11-28..2026-12-01,,,,DBU,1.08,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,job_phase0_feasibility,2026-11-28..2026-12-01,,,,DBU,0.22,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,job_landing_inventory,2026-11-28..2026-12-01,,,,DBU,0.17,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+billing_to_2026-12-01,2026-12-01,6,job_smoke_import,2026-11-28..2026-12-01,,,,DBU,0.01,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)

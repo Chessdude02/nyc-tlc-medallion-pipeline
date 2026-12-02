@@ -798,11 +798,15 @@ query on local Spark tables and checks every widget field. Test Spark now writes
 in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up plan, needs approval per step).
 **Commit:** see `git log` for the commit that adds this section.
 
-**Key numbers:** local checks — ruff passed, 80 tests passed. Dashboard on Databricks: not deployed yet. DBU cost: not measured.
+**Key numbers:** local checks — ruff passed, 80 tests passed. Dashboard on Databricks: not deployed yet.
+- **Cost (real, `system.billing.usage`, 2026-11-28..12-01):** jobs serverless 12.91 DBU, SQL warehouse 5.42 DBU, storage 1.89 DSU,
+  all-purpose 0.17 DBU, real-time inference 0.10 DBU (unexplained: no serving endpoint created). Per resource: pipeline 6.26,
+  `replay_retrain` 3.21, `train_model` 1.33, `pipeline_report` 1.08, `phase0_feasibility` 0.22, `landing_inventory` 0.17,
+  `smoke_import` 0.01 DBU. No quota stop so far. Rows in `reports/metrics.csv` (run_id `billing_to_2026-12-01`).
 
-**Open items:** deploy + check the dashboard; try `system.billing.usage` for cost; owner decides D-47 and D-48 step 1.
+**Open items:** deploy + check the dashboard; owner decides D-47 and D-48 step 1.
 
 **Next actions**
 - [ ] Owner: `databricks warehouses list -p nyc-free` (check the warehouse name), `databricks bundle deploy`, open the dashboard — send a screenshot
-- [ ] Owner: run the billing query (chat) — send output or the error
+- [x] Owner: billing queries — readable on Free Edition; numbers recorded
 - [ ] Owner: approve or change D-47; approve D-48 step 1 (or not)
