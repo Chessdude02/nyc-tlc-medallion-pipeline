@@ -47,12 +47,12 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-38 | 2026-11-30 | Decided | First champion gate: set alias `champion` only if the model beats both baselines on test WAPE overall and in the busy bucket | D-09, D-36 |
 | D-39 | 2026-11-30 | Decided | Training task installs `lightgbm==4.6.0` from PyPI on the Standard serverless environment (replaces D-16) | D-16, D-19 |
 | D-40 | 2026-11-30 | Decided | Option A: historical mean is the first `champion`; LightGBM is `challenger`; both are pyfunc versions of one UC model that return trips | D-09, D-37, D-38 |
-| D-41 | 2026-11-30 | Proposed | Replay mechanics: `ml.replay_log`; land the earliest held-back month; log before moving; resume unfinished months; re-run the landing inventory every time | D-08, D-17, D-25 |
-| D-42 | 2026-11-30 | Proposed | Fair monthly comparison: LightGBM and the historical mean are both trained on all months before the new month and scored on the whole new month; the winner is refit on everything for scoring | D-40, D-43 |
-| D-43 | 2026-11-30 | Proposed | Promotion gate (sets X and Y of D-09): LightGBM becomes champion only if overall WAPE ≥ 2% better than the refreshed historical mean and busy-bucket WAPE ≤ 1% worse; otherwise the refreshed historical mean is champion | D-09, D-42 |
-| D-44 | 2026-11-30 | Proposed | Batch scoring: the champion forecasts the 168 hours after the last landed day into `gold.demand_predictions`; rows for the same forecast origin are replaced | D-33, D-40 |
-| D-45 | 2026-11-30 | Proposed | Job `replay_retrain`: 7 tasks in a chain, monthly schedule PAUSED, pipeline task retried once (schema change), one run at a time | D-22, D-29, D-41 |
-| D-46 | 2026-12-02 | Proposed | Gate also requires the challenger to beat the deployed champion on the new month (same history) — replaces the reference part of D-43 | D-42, D-43 |
+| D-41 | 2026-11-30 | Decided | Replay mechanics: `ml.replay_log`; land the earliest held-back month; log before moving; resume unfinished months; re-run the landing inventory every time | D-08, D-17, D-25 |
+| D-42 | 2026-11-30 | Decided | Fair monthly comparison: LightGBM and the historical mean are both trained on all months before the new month and scored on the whole new month; the winner is refit on everything for scoring | D-40, D-43 |
+| D-43 | 2026-11-30 | Decided (reference part superseded by D-46) | Promotion gate (sets X and Y of D-09): LightGBM becomes champion only if overall WAPE ≥ 2% better than the refreshed historical mean and busy-bucket WAPE ≤ 1% worse; otherwise the refreshed historical mean is champion | D-09, D-42 |
+| D-44 | 2026-11-30 | Decided | Batch scoring: the champion forecasts the 168 hours after the last landed day into `gold.demand_predictions`; rows for the same forecast origin are replaced | D-33, D-40 |
+| D-45 | 2026-11-30 | Decided | Job `replay_retrain`: 7 tasks in a chain, monthly schedule PAUSED, pipeline task retried once (schema change), one run at a time | D-22, D-29, D-41 |
+| D-46 | 2026-12-02 | Decided | Gate also requires the challenger to beat the deployed champion on the new month (same history) — replaces the reference part of D-43 | D-42, D-43 |
 
 ---
 
@@ -599,7 +599,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-09, D-37, D-38
 
 ## D-41: Replay mechanics
-- **Date:** 2026-11-30 · **Status:** Proposed
+- **Date:** 2026-11-30 · **Status:** Decided (2026-12-02: owner approved D-41 to D-46 in chat)
 - **Context:** D-17 holds 2026-04..06 in `replay/yellow`; each run must land exactly one month. Docs (2026-11-30): serverless jobs retry failed tasks automatically by default ("auto-optimization"); turning it off is shown only in the UI, and no bundle setting for it is documented. Phase 4 saw this: one failed run left two registry versions. A naive "move the next file" task could land two months if retried.
 - **Options considered:** (a) A small Delta table `nyc_taxi.ml.replay_log` (month, status, file, timestamps). The land task: if a month is in status `landing` → resume it (land nothing new); else land the earliest month in `replay/`. It writes the log row **before** moving the file; the move copies to a temp name, checks size, renames, then deletes the source, and finishes a half-done move on retry. The last task sets `completed` — chosen. (b) Rely on job task values to pass the month — `dbutils.jobs.taskValues` internals are listed as unsupported on serverless environment 6, and state would not survive a re-run. (c) Disable retries — only possible in the UI, not in code.
 - **Decision:** (a). Every downstream task reads state from tables, not from the previous task. `landing_inventory` runs again after landing, so the pipeline report's "bronze rows = landed rows" check includes the new month.
@@ -610,7 +610,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-08, D-17, D-25
 
 ## D-42: Fair monthly comparison (answers the open question from Phase 4)
-- **Date:** 2026-11-30 · **Status:** Proposed
+- **Date:** 2026-11-30 · **Status:** Decided (2026-12-02: owner approved D-41 to D-46 in chat)
 - **Context:** If the champion stays frozen while the challenger retrains on newer data, every comparison favours the challenger.
 - **Options considered:** (a) Each run trains **both** methods on all months before the new month (LightGBM: candidate choice on the last 14 days of history, refit on all history; historical mean: refit on the same history), forecasts the whole new month, and also scores the deployed champion as-is for information. The method that wins under D-43 is then refit on all months including the new one and registered for scoring — chosen. (b) Frozen champion vs fresh challenger — biased toward the challenger. (c) Compare on validation days only — 14 days, noisier than a full month.
 - **Decision:** (a). Evaluation rows go to `ml.model_evaluation` with `split = eval_<month>` for `lightgbm`, `historical_mean`, `seasonal_naive`, `champion_deployed`.
@@ -621,7 +621,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-40, D-43
 
 ## D-43: Promotion gate (sets X and Y of D-09)
-- **Date:** 2026-11-30 · **Status:** Proposed
+- **Date:** 2026-11-30 · **Status:** Decided (2026-12-02: owner approved D-41 to D-46 in chat). (2026-12-02) The rule "reference = refreshed historical mean only" is superseded by D-46; the 2% / 1% thresholds stay.
 - **Context:** D-09 left X and Y "to be set from observed run-to-run noise". Observed: the same Phase 4 setup gave test WAPE 0.1949 locally and 0.1977 on Databricks (1.4% relative). The reference is the historical mean refit on the same history (D-42), so the gate measures the model, not data freshness. X and Y were set in code before the April simulation was run.
 - **Options considered:** (a) Promote LightGBM to `champion` only if overall WAPE gain ≥ 2% relative (above the 1.4% noise) **and** busy-bucket WAPE is at most 1% relative worse; otherwise register the refreshed historical mean as `champion` and LightGBM as `challenger` — chosen. (b) Any improvement — noise alone could flip the champion. (c) 5% gain — would likely never promote at this data size.
 - **Decision:** (a). `config.MIN_WAPE_GAIN = 0.02`, `config.MAX_BUSY_REGRESSION = 0.01`. The historical mean is the reference every month, so a LightGBM champion that stops beating it is replaced.
@@ -632,7 +632,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-09, D-42
 
 ## D-44: Batch scoring
-- **Date:** 2026-11-30 · **Status:** Proposed
+- **Date:** 2026-11-30 · **Status:** Decided (2026-12-02: owner approved D-41 to D-46 in chat)
 - **Context:** Master prompt: batch-score the next period with the champion into `gold.demand_predictions`; no serving endpoints on Free Edition for this (D-01).
 - **Options considered:** (a) Forecast the 168 hours after the last landed day (the 7-day horizon, D-33) for every zone, by adding future rows with `trip_count` NULL to the grid so window features use only real history; load `models:/nyc_taxi.ml.zone_demand_lgbm@champion` as pyfunc; write `forecast_origin, pickup_hour, pu_location_id, predicted_trips, model_version, model_type, scored_at`; delete rows with the same `forecast_origin` first (safe retry); then mark the month `completed` — chosen. (b) Score the whole next month — would need features newer than 7 days (leakage). (c) Serving endpoint — not needed for batch, limited on Free Edition.
 - **Decision:** (a). Each forecast week is the first week of the next replay month, so the next run brings its actuals (monitoring, Phase 6).
@@ -643,7 +643,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-33, D-40
 
 ## D-45: The replay job
-- **Date:** 2026-11-30 · **Status:** Proposed
+- **Date:** 2026-11-30 · **Status:** Decided (2026-12-02: owner approved D-41 to D-46 in chat)
 - **Context:** Master prompt: land → pipeline → retrain → evaluate/promote → score, schedule paused by default. Free Edition: max 5 concurrent tasks, one pipeline.
 - **Options considered:** (a) One job `replay_retrain` with 7 tasks in a strict chain: `land_next_month` → `landing_inventory` → `pipeline_update` (pipeline task, `max_retries: 1`, 60 s apart, for the 2026-06 schema change, D-29) → `pipeline_report` (stops the job if checks fail) → `build_features` → `retrain_evaluate` → `batch_score`; quartz schedule 06:00 on the 1st (America/New_York), `pause_status: PAUSED`; `max_concurrent_runs: 1` — chosen. (b) Separate jobs per step — more to trigger by hand; no single run to show. (c) Unpaused schedule — would spend quota without asking.
 - **Decision:** (a). Demo runs: `databricks bundle run replay_retrain`, one month per run, owner decides each run.
@@ -654,16 +654,16 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-22, D-29, D-41
 
 ## D-46: Challenger must also beat the deployed champion
-- **Date:** 2026-12-02 · **Status:** Proposed · **Would replace:** the "reference = refreshed historical mean only" part of D-43
+- **Date:** 2026-12-02 · **Status:** Decided (2026-12-02: owner approved D-41 to D-46 in chat) · **Would replace:** the "reference = refreshed historical mean only" part of D-43
 - **Context:** Replay runs 1–3 (Databricks). After run 1, the deployed champion is always refit on all months up to the previous one, i.e. on exactly the same history as the new challenger, so comparing them on the new month is fair. Two LightGBM fits on the same months differed by 3.1% (May) and 4.4% (June) — candidate choice and rounds alone. In June the challenger (0.2117) beat the refreshed historical mean by 2.9% and was promoted, while the deployed champion it replaced scored 0.2028 on the same month.
 - **Options considered:**
   - (a) Promote only if the challenger passes D-43 against the refreshed historical mean **and** is at least as good as the deployed champion overall and in the busy bucket on the new month — proposed. Applied to runs 1–3: April promote (same), May promote (same: +3.0% vs deployed), June **keep v6** (−4.4% vs deployed).
   - (b) Raise X from 2% to ~5% — still compares against the wrong opponent; would also have blocked May (+6.0% passes, but borderline months would flip on noise).
   - (c) Reduce noise first (fixed hyperparameters or averaging several seeds) — worth doing too, but it does not stop a downgrade by itself.
-- **Decision:** pending owner approval. If approved: code change in `retrain_evaluate.py` + `gate.py`, new tests, and the registry corrected so `champion` points back to version 6 (the June promotion would not have happened under this rule).
+- **Decision:** (a), approved 2026-12-02. Implemented as `gate.champion_decision`: promote the challenger if it passes D-43 vs the refreshed mean **and** is at least as good as the deployed champion (overall and busy); else keep the deployed champion if it is at least as good as the refreshed mean; else the refreshed mean becomes champion. Correction of the live state: `champion` alias back to version 6 and the 2026-07-01..07 forecasts re-scored with it (owner steps).
 - **Factors:** Never replace a model with one that did worse on the same month; uses data the job already computes (`champion_deployed`).
 - **Trade-offs accepted:** Champion changes less often; when the deployed champion is a stale historical mean (first run only), the comparison favours the challenger — acceptable once.
 - **Expected effect:** June decision flips to "keep"; April and May unchanged.
 - **Actual measured effect:** not measured yet
-- **Evidence:** `ml.model_evaluation` splits `eval_2026-04/05/06` (`reports/metrics.csv` run_ids `replay_2026-04/05/06`)
+- **Evidence:** `src/nyc_taxi/training/gate.py::champion_decision`, `src/jobs/retrain_evaluate.py`, `tests/test_replay.py::test_champion_decision_on_the_real_replay_months`; `ml.model_evaluation` splits `eval_2026-04/05/06` (`reports/metrics.csv` run_ids `replay_2026-04/05/06`)
 - **Related:** D-42, D-43

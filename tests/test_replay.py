@@ -54,3 +54,21 @@ def test_gate_promotes_only_clear_wins():
     assert not small["promote"] and not small["overall_ok"]
     busy_worse = promotion_decision({"all": 0.180, "busy": 0.165}, ref, 0.02, 0.01)  # busy 3% worse
     assert not busy_worse["promote"] and busy_worse["overall_ok"] and not busy_worse["busy_ok"]
+
+
+def test_champion_decision_on_the_real_replay_months():
+    """Databricks results of replay runs 1-3 (4-dp WAPE). D-46 changes only June."""
+    from nyc_taxi.training.gate import BASELINE, KEEP, PROMOTE, champion_decision
+
+    def d(ch, hm, dep):
+        return champion_decision(ch, hm, dep, 0.02, 0.01)["action"]
+
+    def b(all_, busy):
+        return {"all": all_, "busy": busy}
+
+    april = d(b(0.1850, 0.1557), b(0.1929, 0.1614), b(0.1988, 0.1667))
+    may = d(b(0.1950, 0.1681), b(0.2075, 0.1779), b(0.2011, 0.1729))
+    june = d(b(0.2117, 0.1727), b(0.2181, 0.1762), b(0.2028, 0.1683))
+    assert (april, may, june) == (PROMOTE, PROMOTE, KEEP)
+    # deployed worse than the refreshed mean and challenger not good enough -> refreshed mean
+    assert d(b(0.30, 0.20), b(0.20, 0.15), b(0.25, 0.18)) == BASELINE

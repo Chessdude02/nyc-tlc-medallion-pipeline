@@ -2,11 +2,12 @@
 
 1. Backtest: train LightGBM and refit the historical mean on all months BEFORE the new month;
    forecast the new month; also score the currently deployed champion on it.
-2. Gate (D-43): LightGBM is promoted only if its WAPE beats the historical mean (same history)
-   by >= MIN_WAPE_GAIN overall and is at most MAX_BUSY_REGRESSION worse in the busy bucket.
-3. Refit the winner on all months including the new one and register it in Unity Catalog:
-   promoted -> LightGBM version gets `champion`;
-   otherwise -> LightGBM version gets `challenger`, historical-mean version gets `champion`.
+2. Decision (D-43 + D-46): LightGBM is promoted only if it beats the refreshed historical mean by
+   >= MIN_WAPE_GAIN overall (busy at most MAX_BUSY_REGRESSION worse) AND is at least as good as the
+   deployed champion overall and in busy zones. Otherwise the deployed champion is kept if it is at
+   least as good as the refreshed mean; else the refreshed mean becomes champion.
+3. Register: LightGBM refit on all months is always registered (`challenger`, or `champion` if
+   promoted); a refreshed historical-mean version is registered only when it becomes champion.
 
 Usage: retrain_evaluate.py --src-root <bundle files>/src --catalog nyc_taxi
 """
@@ -34,7 +35,7 @@ def main(argv: list[str] | None = None) -> dict:
     from nyc_taxi.registry import forecasters
     from nyc_taxi.replay import LANDING
     from nyc_taxi.training import metrics, model, workflow
-    from nyc_taxi.training.gate import promotion_decision
+    from nyc_taxi.training.gate import BASELINE, PROMOTE, champion_decision
 
     spark = SparkSession.builder.getOrCreate()
     n = config.Names(catalog=args.catalog)
@@ -97,10 +98,14 @@ def main(argv: list[str] | None = None) -> dict:
         results["eval"] = eval_rows
         w = {
             mdl: workflow.wape_by_bucket([r for r in eval_rows if r["model"] == mdl])
-            for mdl in ("lightgbm", "historical_mean")
+            for mdl in ("lightgbm", "historical_mean", "champion_deployed")
         }
-        gate = promotion_decision(
-            w["lightgbm"], w["historical_mean"], config.MIN_WAPE_GAIN, config.MAX_BUSY_REGRESSION
+        gate = champion_decision(
+            w["lightgbm"],
+            w["historical_mean"],
+            w["champion_deployed"],
+            config.MIN_WAPE_GAIN,
+            config.MAX_BUSY_REGRESSION,
         )
         results["gate"] = gate
         mlflow.log_dict(
@@ -116,23 +121,26 @@ def main(argv: list[str] | None = None) -> dict:
         client.set_model_version_tag(name, lgbm_v, "model_type", "lightgbm_correction")
         client.set_model_version_tag(name, lgbm_v, "trained_through", str(eval_end))
         client.set_model_version_tag(name, lgbm_v, f"eval_wape_{month}", f"{w['lightgbm']['all']:.4f}")
-        registered = {"lightgbm_version": lgbm_v}
-        if gate["promote"]:
+        registered = {"lightgbm_version": lgbm_v, "action": gate["action"]}
+        if gate["action"] == PROMOTE:
             client.set_registered_model_alias(name, config.ALIAS_CHAMPION, lgbm_v)
             registered["champion"] = lgbm_v
         else:
             client.set_registered_model_alias(name, config.ALIAS_CHALLENGER, lgbm_v)
             registered["challenger"] = lgbm_v
-            with mlflow.start_run(run_name=f"historical_mean_{month}", nested=True):
-                b_info = forecasters.log_historical_mean(full, ev.head(5), registered_model_name=name)
-            hm_v = str(b_info.registered_model_version)
-            client.set_model_version_tag(name, hm_v, "model_type", "historical_mean")
-            client.set_model_version_tag(name, hm_v, "trained_through", str(eval_end))
-            client.set_model_version_tag(
-                name, hm_v, f"eval_wape_{month}", f"{w['historical_mean']['all']:.4f}"
-            )
-            client.set_registered_model_alias(name, config.ALIAS_CHAMPION, hm_v)
-            registered["champion"] = hm_v
+            if gate["action"] == BASELINE:
+                with mlflow.start_run(run_name=f"historical_mean_{month}", nested=True):
+                    b_info = forecasters.log_historical_mean(full, ev.head(5), registered_model_name=name)
+                hm_v = str(b_info.registered_model_version)
+                client.set_model_version_tag(name, hm_v, "model_type", "historical_mean")
+                client.set_model_version_tag(name, hm_v, "trained_through", str(eval_end))
+                client.set_model_version_tag(
+                    name, hm_v, f"eval_wape_{month}", f"{w['historical_mean']['all']:.4f}"
+                )
+                client.set_registered_model_alias(name, config.ALIAS_CHAMPION, hm_v)
+                registered["champion"] = hm_v
+            else:  # keep: the champion alias stays on the deployed version (D-46)
+                registered["champion"] = str(champ.version)
         results["registered"] = registered
         results["mlflow_run_id"] = parent.info.run_id
 
