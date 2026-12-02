@@ -666,8 +666,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Never replace a model with one that did worse on the same month; uses data the job already computes (`champion_deployed`).
 - **Trade-offs accepted:** Champion changes less often; when the deployed champion is a stale historical mean (first run only), the comparison favours the challenger — acceptable once.
 - **Expected effect:** June decision flips to "keep"; April and May unchanged.
-- **Actual measured effect:** (filled 2026-12-02) Rule applied to the 3 real months: promote, promote, keep (test). Live state corrected by the owner: `champion` → v6, `challenger` → v7; `--only batch_score` re-scored 2026-07-01..07 with v6. `gold.demand_predictions` now: v5 = 2026-05-01..07 (43,680 rows), v6 = 2026-06-01..07 + 2026-07-01..07 (87,360 rows); no v7 rows. The new rule has not yet decided a fresh month on Databricks (no held-back months left).
-- **Evidence:** `src/nyc_taxi/training/gate.py::champion_decision`, `src/jobs/retrain_evaluate.py`, `tests/test_replay.py::test_champion_decision_on_the_real_replay_months`; `ml.model_evaluation` splits `eval_2026-04/05/06` (`reports/metrics.csv` run_ids `replay_2026-04/05/06`)
+- **Actual measured effect:** (filled 2026-12-02) Rule applied to the 3 real months: promote, promote, keep (test). Live state corrected by the owner: `champion` → v6, `challenger` → v7; `--only batch_score` re-scored 2026-07-01..07 with v6. `gold.demand_predictions` now: v5 = 2026-05-01..07 (43,680 rows), v6 = 2026-06-01..07 + 2026-07-01..07 (87,360 rows); no v7 rows. The new rule has not yet decided a fresh month on Databricks (no held-back months left). (added 2026-12-02, live) **First live decision (2026-07, D-48 step 1):** LightGBM 0.2335 vs refreshed historical mean 0.2652 (+12.0%; busy −7.0%) and vs deployed v6 0.2562 (+8.9%; busy +6.5% better) → `promote_challenger`; v8 = champion; scored 2026-08-01..07 (43,680 rows, Σ 805,784).
+- **Evidence:** `src/nyc_taxi/training/gate.py::champion_decision`, `src/jobs/retrain_evaluate.py`, `tests/test_replay.py::test_champion_decision_on_the_real_replay_months`; `ml.model_evaluation` splits `eval_2026-04/05/06` (`reports/metrics.csv` run_ids `replay_2026-04/05/06`) — (added 2026-12-02) `reports/metrics.csv` run_id `replay_2026-07`
 - **Related:** D-42, D-43
 
 ## D-47: Monitoring dashboard
@@ -696,6 +696,6 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Each step measures cost before the next; new replay months test D-46 for real.
 - **Trade-offs accepted:** The feature table loaded into pandas grows from ~1.13M rows (6 months: 181 days × 24 h × 260 zones) to ~2.85M (15 months, 2025-07..2026-09); serverless driver memory is not documented, so step 1 is also a memory check. 2025-11-02 has the DST fall-back hour: two local 01:00 hours merge into one (D-34), so that hour's demand doubles — one hour, documented, not fixed. Dashboard tiers move to the new first 3 months.
 - **Expected effect:** step 1 adds ~12.9M source rows; step 2 ~11.7M more.
-- **Actual measured effect:** not measured yet
-- **Evidence:** `reports/tlc_source_footers.csv`, `reports/metrics.csv` runtimes
+- **Actual measured effect:** (filled 2026-12-02) **Step 1 run by the owner** (Oct–Dec 2025 landed, 2026-07 replayed; explicit approval in chat still pending). Training history 2025-10-01..2026-06-30; eval rows 193,440 (260 zones × 744 h); retrain task 140 s, scoring 30 s; no memory failure with ≈1.9M feature rows. LightGBM WAPE all 0.2335 / busy 0.2097 / mid 0.4548 / quiet 0.9821 — its lead over the refreshed mean (+12.0%) is the largest of the 4 replayed months. Pipeline row counts for the new months and the DBU cost of this step: not yet captured.
+- **Evidence:** `reports/tlc_source_footers.csv`, `reports/metrics.csv` runtimes — (added 2026-12-02) `reports/metrics.csv` run_id `replay_2026-07`
 - **Related:** D-05, D-24, D-46

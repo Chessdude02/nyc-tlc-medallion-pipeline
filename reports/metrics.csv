@@ -93,3 +93,21 @@ billing_to_2026-12-01,2026-12-01,6,job_pipeline_report,2026-11-28..2026-12-01,,,
 billing_to_2026-12-01,2026-12-01,6,job_phase0_feasibility,2026-11-28..2026-12-01,,,,DBU,0.22,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
 billing_to_2026-12-01,2026-12-01,6,job_landing_inventory,2026-11-28..2026-12-01,,,,DBU,0.17,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
 billing_to_2026-12-01,2026-12-01,6,job_smoke_import,2026-11-28..2026-12-01,,,,DBU,0.01,system.billing.usage, usage_date >= 2026-11-28, queried 2026-12-01 23:37 local (owner)
+replay_2026-07,2026-12-02,6,eval_lightgbm_all,2026-07,193440,,140.3,wape,0.2335,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_lightgbm_busy,2026-07,38688,,140.3,wape,0.2097,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_lightgbm_mid,2026-07,58032,,140.3,wape,0.4548,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_lightgbm_quiet,2026-07,96720,,140.3,wape,0.9821,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_historical_mean_all,2026-07,193440,,140.3,wape,0.2652,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_historical_mean_busy,2026-07,38688,,140.3,wape,0.2254,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_historical_mean_mid,2026-07,58032,,140.3,wape,0.5850,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_historical_mean_quiet,2026-07,96720,,140.3,wape,1.9621,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_seasonal_naive_all,2026-07,193440,,140.3,wape,0.2728,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_seasonal_naive_busy,2026-07,38688,,140.3,wape,0.2390,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_seasonal_naive_mid,2026-07,58032,,140.3,wape,0.5872,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_seasonal_naive_quiet,2026-07,96720,,140.3,wape,1.3386,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_champion_deployed_all,2026-07,193440,,140.3,wape,0.2562,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_champion_deployed_busy,2026-07,38688,,140.3,wape,0.2243,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_champion_deployed_mid,2026-07,58032,,140.3,wape,0.5317,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,eval_champion_deployed_quiet,2026-07,96720,,140.3,wape,1.4382,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
+replay_2026-07,2026-12-02,6,batch_score,2026-08-01..07,,43680,29.6,predicted_trips_sum,805783.7,gold.demand_predictions model_version 8 (lightgbm_correction)
+replay_2026-07,2026-12-02,6,retrain_choice,2026-07,,,140.3,val_wape_chosen,0.2030,regression_l1 num_leaves=63 rounds=161; split train 2025-10-08..2026-06-16 val 06-17..06-30

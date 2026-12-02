@@ -808,7 +808,14 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
 - First dashboard deploy (2026-12-02): charts OK; 4 tables invalid; WAPE bars stacked; daily line bridged a 3-week gap. Fixed in the
   generator (table keys from the example, line/scatter instead of bar/line, months as dates); 8 dashboard tests pass.
 
-**Open items:** redeploy + check the dashboard; owner decides D-47 and D-48 step 1.
+- **D-48 step 1 run (2026-12-02, owner):** landed 2025-10..12, replayed 2026-07. Backtest on July (trained 2025-10..2026-06):
+  WAPE all / busy / mid / quiet — LightGBM **0.2335 / 0.2097 / 0.4548 / 0.9821**; deployed v6 0.2562 / 0.2243 / 0.5317 / 1.4382;
+  historical mean 0.2652 / 0.2254 / 0.5850 / 1.9621; seasonal naive 0.2728 / 0.2390 / 0.5872 / 1.3386. D-46 decision
+  `promote_challenger` (+12.0% vs mean, +8.9% vs deployed) → **v8 champion**; forecast 2026-08-01..07 (43,680 rows). Retrain 140 s,
+  scoring 30 s, no memory failure. MLflow run `88c23921cc694c099b0eeea7b186da81`. Not captured: pipeline report counts, DST
+  fall-back hour, step cost.
+
+**Open items:** dashboard redeploy check; pipeline report + billing for step 1; explicit approval of D-47 and D-48; step 2 decision.
 
 **Next actions**
 - [ ] Owner: `databricks warehouses list -p nyc-free` (check the warehouse name), `databricks bundle deploy`, open the dashboard — send a screenshot
