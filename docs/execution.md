@@ -582,7 +582,7 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: download 6 months, upload 3 to landing (+ zone lookup) and 3 to replay
 - [x] Owner: `databricks bundle run landing_inventory` — `ok: true`
 - [x] Fill D-24/D-25 measured effect and `reports/metrics.csv` from the inventory run
-- [ ] Owner: merge `phase-2-landing` into `main`
+- [x] Owner: merge `phase-2-landing` into `main` (done; `main` includes phases 2–4 via PR #7, checked 2026-12-01)
 - [x] Owner: approved D-24, D-25 (2026-11-29)
 
 ### Phase 3: Lakeflow pipeline bronze → silver → gold (2026-11-29)
@@ -630,7 +630,7 @@ D-06 to D-17 set to Decided per owner approval.
 **Open items:** why gold did not wait for `taxi_zones` in update 989067dc is unexplained (mitigated by D-32 and the checks); D-26 to D-32 approved (2026-11-30). Branches `phase-2-landing` and `phase-3-pipeline` not yet merged into `main` on GitHub (checked 2026-11-30); Phase 4 is built on `phase-3-pipeline`.
 
 **Next actions**
-- [ ] Owner: merge `phase-2-landing` into `main`
+- [x] Owner: merge `phase-2-landing` into `main` (done; `main` includes phases 2–4 via PR #7, checked 2026-12-01)
 - [x] Owner: `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl --validate-only` — COMPLETED
 - [x] Owner: `databricks bundle run nyc_taxi_etl`, then `databricks bundle run pipeline_report` — ok: true (with gold anomaly)
 - [x] Owner: ran the diagnostic queries (null boroughs confirmed; stored join works)
@@ -638,7 +638,7 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Fill D-26 to D-32 measured effects and `reports/metrics.csv` from the reports
 - [x] Owner: approved D-26, D-27, D-29, D-30, D-31 (2026-11-30)
 - [x] Owner: approved D-28, D-32 (2026-11-30)
-- [ ] Owner: merge `phase-2-landing`, then `phase-3-pipeline`, into `main` on GitHub
+- [x] Owner: merge `phase-2-landing`, then `phase-3-pipeline`, into `main` on GitHub (done; `main` includes phases 2–4 via PR #7, checked 2026-12-01)
 
 ### Phase 4: features, baselines, model (2026-11-30)
 
@@ -689,7 +689,7 @@ D-06 to D-17 set to Decided per owner approval.
 - [x] Owner: decided option A (D-40); approved D-33 to D-39 (2026-11-30)
 - [x] Owner: `databricks bundle run train_model` — succeeded (third attempt)
 - [x] Fill D-33 to D-40 measured effects and `reports/metrics.csv`
-- [ ] Owner: merge branches; say "go" for Phase 5
+- [x] Owner: merge branches; say "go" for Phase 5 (done; `main` includes phases 2–4 via PR #7, checked 2026-12-01)
 
 ### Phase 5: monthly replay + retraining job (2026-11-30)
 
