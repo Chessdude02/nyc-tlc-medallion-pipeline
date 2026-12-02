@@ -111,3 +111,7 @@ replay_2026-07,2026-12-02,6,eval_champion_deployed_mid,2026-07,58032,,140.3,wape
 replay_2026-07,2026-12-02,6,eval_champion_deployed_quiet,2026-07,96720,,140.3,wape,1.4382,retrain_evaluate JSON (owner terminal), MLflow run 88c23921cc694c099b0eeea7b186da81; history 2025-10-01..2026-06-30
 replay_2026-07,2026-12-02,6,batch_score,2026-08-01..07,,43680,29.6,predicted_trips_sum,805783.7,gold.demand_predictions model_version 8 (lightgbm_correction)
 replay_2026-07,2026-12-02,6,retrain_choice,2026-07,,,140.3,val_wape_chosen,0.2030,regression_l1 num_leaves=63 rounds=161; split train 2025-10-08..2026-06-16 val 06-17..06-30
+replay_2026-07,2026-12-02,6,bronze_rows,2025-10..2025-12+2026-01..07,39281788,,,bronze_rows,39281788,raw.pipeline_run_report 2026-12-02T06:21:12Z (owner SQL), after D-48 step 1
+replay_2026-07,2026-12-02,6,silver_rows,2025-10..2025-12+2026-01..07,39281788,37785212,,silver_rows,37785212,raw.pipeline_run_report 2026-12-02T06:21:12Z (owner SQL), after D-48 step 1
+replay_2026-07,2026-12-02,6,quarantine_rows,2025-10..2025-12+2026-01..07,39281788,1496576,,quarantine_pct,3.81,raw.pipeline_run_report 2026-12-02T06:21:12Z (owner SQL), after D-48 step 1
+dst_check_2025-11-02,2026-12-02,6,gold_hour_trips,2025-11-02 01:00,,,,trips,8270,gold.zone_hour_demand; same hour 2025-10-26 = 5580 (+48%); 02:00 = 2742 vs 4178

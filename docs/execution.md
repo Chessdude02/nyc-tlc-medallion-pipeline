@@ -815,7 +815,12 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   scoring 30 s, no memory failure. MLflow run `88c23921cc694c099b0eeea7b186da81`. Not captured: pipeline report counts, DST
   fall-back hour, step cost.
 
-**Open items:** dashboard redeploy check; pipeline report + billing for step 1; explicit approval of D-47 and D-48; step 2 decision.
+- Step 1 pipeline report (06:21Z): ok; bronze 39,281,788 (exact sum of landed months), silver 37,785,212, quarantine 1,496,576 (3.81%).
+  New months' quarantine ≈ 6.3% vs 2.0% before — unexplained, investigating. DST fall-back hour confirmed: 2025-11-02 01:00 = 8,270
+  trips vs 5,580 a week earlier. Billing for 2026-12-02 still incomplete (data arrives hours late).
+
+**Open items:** explain the quarantine jump; step-1 cost once billing catches up; dashboard redeploy check; explicit approval of
+D-47 and D-48; step 2 decision.
 
 **Next actions**
 - [ ] Owner: `databricks warehouses list -p nyc-free` (check the warehouse name), `databricks bundle deploy`, open the dashboard — send a screenshot
