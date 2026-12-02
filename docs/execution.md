@@ -743,8 +743,7 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 - [x] Fill D-41 to D-45 measured effects and `reports/metrics.csv` (runs 1–3)
 - [x] Owner: approved D-41 to D-46 (2026-12-02)
 - [ ] Owner: deploy; set `champion` → v6 (and `challenger` → v7 if v7 is the June LightGBM); re-score with `--only batch_score`; send the predictions query
-- [ ] Owner: approve or change D-41 to D-45 — done; merge `phase-5-replay`
-- [ ] Owner: approve or change D-41 to D-45
+- [ ] Owner: merge `phase-5-replay` into `main`
 
 #### Checkpoint 2026-11-30 (paused mid-Phase 5) — resume here
 
