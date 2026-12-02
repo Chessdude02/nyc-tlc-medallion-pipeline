@@ -55,6 +55,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-46 | 2026-12-02 | Decided | Gate also requires the challenger to beat the deployed champion on the new month (same history) — replaces the reference part of D-43 | D-42, D-43 |
 | D-47 | 2026-12-02 | Proposed | Monitoring = one AI/BI dashboard in the bundle, built from SQL files by a script; queries tested on local Spark | D-36, D-44, D-46 |
 | D-48 | 2026-12-02 | Proposed | Scale-up path: add older history in 3-month steps (9, then 12 months) and land 2026-07..09 as new replay months; owner approves each step | D-05, D-24, D-46 |
+| D-49 | 2026-12-02 | Proposed | Quarantine only negative-fare rows that reverse a matching positive trip (`refund_reversal`); keep other negative-amount rows as trips (warn) and exclude negative fares from fare averages — replaces `non_negative_amounts` as a quarantine rule (D-27) | D-27, D-48 |
 
 ---
 
@@ -699,3 +700,18 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-12-02) **Step 1 run by the owner** (Oct–Dec 2025 landed, 2026-07 replayed; explicit approval in chat still pending). Training history 2025-10-01..2026-06-30; eval rows 193,440 (260 zones × 744 h); retrain task 140 s, scoring 30 s; no memory failure with ≈1.9M feature rows. LightGBM WAPE all 0.2335 / busy 0.2097 / mid 0.4548 / quiet 0.9821 — its lead over the refreshed mean (+12.0%) is the largest of the 4 replayed months. Pipeline row counts for the new months and the DBU cost of this step: not yet captured. (added 2026-12-02) Pipeline report after step 1: ok; bronze 39,281,788 = 22,836,530 previous + 12,915,149 (2025-10..12) + 3,530,109 (2026-07), exact; silver 37,785,212; quarantine 1,496,576 (3.81%). The 4 new months quarantined ≈1,041,434 of 16,445,258 rows (6.3%) vs 2.0% for 2026-01..06 — **unexplained, under investigation**. DST fall-back: 2025-11-02 01:00 has 8,270 trips vs 5,580 on 2025-10-26 01:00 (+48%), consistent with two real hours merged into one row. Step cost: billing rows for 2026-12-02 not complete yet (0.38 DBU shown hours after the run).
 - **Evidence:** `reports/tlc_source_footers.csv`, `reports/metrics.csv` runtimes — (added 2026-12-02) `reports/metrics.csv` run_id `replay_2026-07`
 - **Related:** D-05, D-24, D-46
+
+## D-49: Negative amounts — quarantine reversals, keep trips
+- **Date:** 2026-12-02 · **Status:** Proposed · **Would replace:** the `non_negative_amounts` quarantine rule of D-27
+- **Context:** After D-48 step 1, the new months quarantined ~6.3% of rows vs ~2.0% before. Local check of the real files with the project's own rules (build container): 2025-11 quarantined 11.1%, almost all from `non_negative_amounts` (395,587 rows). Negative fare or total rows per month: 2025-10 321,716 (7.3%), 2025-11 395,587 (9.5%), 2025-12 48,887 (1.1%), 2026-01 40,002 (1.1%) — all vendor 2. In 2025-12 and 2026-01 most negative rows have an exact positive "twin" (same pickup/dropoff time, zones, |fare|): 43,230 of 48,887 and 35,171 of 40,002, i.e. reversals. In 2025-10/11 the extra rows are payment type 0 (253,276 and 346,979; ~35 in other months), mostly without a twin (61,076 and 43,118 twins only), concentrated 2025-10-23..11-15, and mostly with negative fare but positive total. They behave like real trips with an odd fare record. The official meaning of payment type 0 could not be checked: the TLC data dictionary on www.nyc.gov returned HTTP 403 to an automated request.
+- **Options considered:**
+  - (a) Quarantine a negative-fare row only when a positive twin exists (`refund_reversal`); keep other negative-amount rows in silver with a warn rule; compute gold fare averages over non-negative fares only — proposed.
+  - (b) Keep D-27 as is and document the gap — silver/gold undercount Oct–Nov 2025 trips by ~7–9% and the model trains on that.
+  - (c) Keep all negative rows — reversals would double-count cancelled trips.
+- **Decision:** pending owner approval (changes a Decided rule).
+- **Factors:** demand counts should not depend on how a fare was recorded; reversals are still removed.
+- **Trade-offs accepted:** the twin match needs a self-join in `flag_trips` (more compute on each update; to be measured). The positive original of a reversal stays in silver (D-27 limitation unchanged). Meaning of payment type 0 unverified.
+- **Expected effect (local estimate):** trips returned to silver ≈ 260,600 (2025-10), 352,500 (2025-11), 5,700 (2025-12), 4,800 (2026-01); quarantine rate in Oct–Nov drops from ~7–11% to ~2–3%.
+- **Actual measured effect:** not measured yet
+- **Evidence:** local analysis scripts on the real TLC files (results in `docs/execution.md` Phase 6 log); pipeline report after D-48 step 1
+- **Related:** D-27, D-48

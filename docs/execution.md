@@ -819,8 +819,14 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   New months' quarantine ≈ 6.3% vs 2.0% before — unexplained, investigating. DST fall-back hour confirmed: 2025-11-02 01:00 = 8,270
   trips vs 5,580 a week earlier. Billing for 2026-12-02 still incomplete (data arrives hours late).
 
-**Open items:** explain the quarantine jump; step-1 cost once billing catches up; dashboard redeploy check; explicit approval of
-D-47 and D-48; step 2 decision.
+- **Quarantine jump explained (local, real files, project rules):** quarantined share 2025-11 11.13%, 2025-12 2.66%, 2026-07 1.79%,
+  2026-01 2.44% (2025-10 not printed; ≈9% by difference). Cause: `non_negative_amounts`. Negative fare/total rows (all vendor 2):
+  2025-10 321,716 (7.3%), 2025-11 395,587 (9.5%) vs ~1.1% normally; extra rows are payment type 0 (253,276 / 346,979), mostly
+  without a positive twin, concentrated 2025-10-23..11-15. Normal months: most negatives are reversals with a twin. Proposal D-49.
+  TLC data dictionary (www.nyc.gov) refused the download (HTTP 403), so the meaning of payment type 0 is unverified.
+
+**Open items:** owner decision on D-49; step-1 cost once billing catches up; dashboard redeploy check; explicit approval of D-47 and
+D-48; step 2 decision.
 
 **Next actions**
 - [ ] Owner: `databricks warehouses list -p nyc-free` (check the warehouse name), `databricks bundle deploy`, open the dashboard — send a screenshot
