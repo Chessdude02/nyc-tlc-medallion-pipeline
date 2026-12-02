@@ -24,3 +24,5 @@ jobs:
         run: pytest -q
       - name: Call graph is up to date
         run: python scripts/gen_callgraph.py --check
+      - name: Dashboard JSON is up to date
+        run: python scripts/build_dashboard.py --check

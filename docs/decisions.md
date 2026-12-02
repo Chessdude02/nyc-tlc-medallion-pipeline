@@ -53,6 +53,8 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-44 | 2026-11-30 | Decided | Batch scoring: the champion forecasts the 168 hours after the last landed day into `gold.demand_predictions`; rows for the same forecast origin are replaced | D-33, D-40 |
 | D-45 | 2026-11-30 | Decided | Job `replay_retrain`: 7 tasks in a chain, monthly schedule PAUSED, pipeline task retried once (schema change), one run at a time | D-22, D-29, D-41 |
 | D-46 | 2026-12-02 | Decided | Gate also requires the challenger to beat the deployed champion on the new month (same history) — replaces the reference part of D-43 | D-42, D-43 |
+| D-47 | 2026-12-02 | Proposed | Monitoring = one AI/BI dashboard in the bundle, built from SQL files by a script; queries tested on local Spark | D-36, D-44, D-46 |
+| D-48 | 2026-12-02 | Proposed | Scale-up path: add older history in 3-month steps (9, then 12 months) and land 2026-07..09 as new replay months; owner approves each step | D-05, D-24, D-46 |
 
 ---
 
@@ -667,3 +669,33 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** (filled 2026-12-02) Rule applied to the 3 real months: promote, promote, keep (test). Live state corrected by the owner: `champion` → v6, `challenger` → v7; `--only batch_score` re-scored 2026-07-01..07 with v6. `gold.demand_predictions` now: v5 = 2026-05-01..07 (43,680 rows), v6 = 2026-06-01..07 + 2026-07-01..07 (87,360 rows); no v7 rows. The new rule has not yet decided a fresh month on Databricks (no held-back months left).
 - **Evidence:** `src/nyc_taxi/training/gate.py::champion_decision`, `src/jobs/retrain_evaluate.py`, `tests/test_replay.py::test_champion_decision_on_the_real_replay_months`; `ml.model_evaluation` splits `eval_2026-04/05/06` (`reports/metrics.csv` run_ids `replay_2026-04/05/06`)
 - **Related:** D-42, D-43
+
+## D-47: Monitoring dashboard
+- **Date:** 2026-12-02 · **Status:** Proposed
+- **Context:** Master prompt: an AI/BI dashboard (or SQL queries) on predictions vs actuals and error by month, so drift after each replayed month is visible. Bundles deploy dashboards from a `.lvdash.json` file plus a `warehouse_id` (docs, dashboards resource); the JSON format is not documented on that page, so it is copied from Databricks' bundle example (`databricks/bundle-examples`, `knowledge_base/dashboard_nyc_taxi`).
+- **Options considered:**
+  - (a) Six SQL files in `src/dashboards/sql/` (eval by month, champion history, forecast weeks, forecast vs actual per day, demand by zone tier indexed to the first month, quarantine rate by month); `scripts/build_dashboard.py` assembles them into `src/dashboards/nyc_taxi_monitoring.lvdash.json` (1 page: intro note, 5 tables, 3 charts); bundle resource `resources/dashboard.yml`; warehouse found by name with a `lookup` variable; CI fails if the JSON is out of date; every query is run in tests on local Spark tables with the same names and columns, and every widget field is checked against the query's real output columns — chosen.
+  - (b) Build the dashboard by hand in the UI and export it with `bundle generate` — works, but the SQL would live only inside a large JSON blob, untested.
+  - (c) SQL queries only, no dashboard — meets the minimum of the prompt but nothing visual for a reviewer.
+- **Decision:** (a). The intro text states the June champion correction (D-46) and the unexplained June drop.
+- **Factors:** Readable, tested SQL; the dashboard is part of `bundle deploy`.
+- **Trade-offs accepted:** Hand-written dashboard JSON can be rejected or render differently than intended on Databricks (not testable locally); the warehouse name "Serverless Starter Warehouse" is assumed from the UI. Tier boundaries use the first 3 landed months, so they move if older months are added (D-48).
+- **Expected effect:** `bundle deploy` creates the dashboard; all widgets show data.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/dashboards/sql/*.sql`, `scripts/build_dashboard.py`, `resources/dashboard.yml`, `tests/test_dashboard_sql.py` (7 tests), CI step "Dashboard JSON is up to date"; docs https://docs.databricks.com/aws/en/dev-tools/bundles/resources (dashboards), https://docs.databricks.com/aws/en/dev-tools/bundles/variables (lookup)
+- **Related:** D-36, D-44, D-46
+
+## D-48: Scale-up path
+- **Date:** 2026-12-02 · **Status:** Proposed · **Would replace:** the scale-up part of D-24 ("extend history backwards, replay window fixed")
+- **Context:** D-05: start small, scale one step at a time with approval, report only rows processed. Now landed: 2026-01..06 (6 months, 22,381,388 silver rows); the replay folder is empty, so D-46 has not yet decided a fresh month on Databricks. Measured cost so far (no quota stop seen): first full pipeline update 107 s; training job task 99 s; replay runs 5.3–8.3 min land→complete. Serverless DBU use: not measured (needs `system.billing.usage`; availability on Free Edition unknown). Source footers (`reports/tlc_source_footers.csv`): 2025-10..12 = 12,915,149 rows; 2025-07..09 = 11,724,069 rows; 2026-07..09 = 10,742,869 rows.
+- **Options considered:**
+  - (a) Two approved steps. **Step 1:** land 2025-10..12 (history becomes 9 months) and put 2026-07 into `replay/`; one replay run (D-46 decides a fresh month with 9 months of history). **Step 2 (only if step 1's runtime and quota are fine):** land 2025-07..09 (12 months) and put 2026-08..09 into `replay/`; two replay runs — proposed.
+  - (b) Jump straight to 12 months — larger single quota risk; the master prompt asks for one step at a time.
+  - (c) Only add older history (D-24's original plan) — no fresh month for D-46 to decide.
+- **Decision:** pending owner approval, step by step.
+- **Factors:** Each step measures cost before the next; new replay months test D-46 for real.
+- **Trade-offs accepted:** The feature table loaded into pandas grows from ~1.13M rows (6 months: 181 days × 24 h × 260 zones) to ~2.85M (15 months, 2025-07..2026-09); serverless driver memory is not documented, so step 1 is also a memory check. 2025-11-02 has the DST fall-back hour: two local 01:00 hours merge into one (D-34), so that hour's demand doubles — one hour, documented, not fixed. Dashboard tiers move to the new first 3 months.
+- **Expected effect:** step 1 adds ~12.9M source rows; step 2 ~11.7M more.
+- **Actual measured effect:** not measured yet
+- **Evidence:** `reports/tlc_source_footers.csv`, `reports/metrics.csv` runtimes
+- **Related:** D-05, D-24, D-46

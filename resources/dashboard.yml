@@ -1,0 +1,7 @@
+# Phase 6 monitoring dashboard (D-47). Built from src/dashboards/sql by scripts/build_dashboard.py.
+resources:
+  dashboards:
+    nyc_taxi_monitoring:
+      display_name: "NYC taxi demand: model monitoring"
+      file_path: ../src/dashboards/nyc_taxi_monitoring.lvdash.json
+      warehouse_id: ${var.warehouse_id}

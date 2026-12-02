@@ -1,0 +1,1174 @@
+{
+  "datasets": [
+    {
+      "displayName": "Champion decisions",
+      "name": "champion_history",
+      "query": "WITH latest AS (\n  SELECT * FROM nyc_taxi.ml.model_evaluation\n  WHERE split LIKE 'eval_%' AND bucket = 'all'\n  QUALIFY row_number() OVER (PARTITION BY split, model ORDER BY run_utc DESC) = 1\n)\nSELECT\n  replace(split, 'eval_', '') AS month,\n  max(model_version) AS champion_version_at_run,\n  round(max(CASE WHEN model = 'lightgbm' THEN wape END), 4) AS lightgbm_wape,\n  round(max(CASE WHEN model = 'historical_mean' THEN wape END), 4) AS historical_mean_wape,\n  round(max(CASE WHEN model = 'champion_deployed' THEN wape END), 4) AS deployed_champion_wape,\n  round(max(CASE WHEN model = 'seasonal_naive' THEN wape END), 4) AS seasonal_naive_wape\nFROM latest\nGROUP BY split"
+    },
+    {
+      "displayName": "WAPE by month, all zones",
+      "name": "eval_all",
+      "query": "SELECT * FROM (SELECT\n  replace(split, 'eval_', '') AS month,\n  model,\n  bucket,\n  round(wape, 4) AS wape,\n  round(mae, 3) AS mae,\n  round(rmse, 3) AS rmse,\n  model_version AS champion_version_at_run\nFROM nyc_taxi.ml.model_evaluation\nWHERE split LIKE 'eval_%'\nQUALIFY row_number() OVER (PARTITION BY split, model, bucket ORDER BY run_utc DESC) = 1) WHERE bucket = 'all'"
+    },
+    {
+      "displayName": "WAPE by month and bucket",
+      "name": "eval_by_month",
+      "query": "SELECT\n  replace(split, 'eval_', '') AS month,\n  model,\n  bucket,\n  round(wape, 4) AS wape,\n  round(mae, 3) AS mae,\n  round(rmse, 3) AS rmse,\n  model_version AS champion_version_at_run\nFROM nyc_taxi.ml.model_evaluation\nWHERE split LIKE 'eval_%'\nQUALIFY row_number() OVER (PARTITION BY split, model, bucket ORDER BY run_utc DESC) = 1"
+    },
+    {
+      "displayName": "Demand index by tier",
+      "name": "demand_by_tier",
+      "query": "WITH first_day AS (SELECT min(pickup_date) AS d FROM nyc_taxi.gold.zone_hour_demand),\nbase AS (\n  SELECT pu_location_id, sum(trip_count) AS trips\n  FROM nyc_taxi.gold.zone_hour_demand CROSS JOIN first_day\n  WHERE pickup_date < add_months(first_day.d, 3)\n  GROUP BY pu_location_id\n),\ntiers AS (\n  SELECT pu_location_id,\n         CASE WHEN percent_rank() OVER (ORDER BY trips DESC) < 0.2 THEN 'busy'\n              WHEN percent_rank() OVER (ORDER BY trips DESC) < 0.5 THEN 'mid'\n              ELSE 'quiet' END AS tier\n  FROM base\n),\nmonthly AS (\n  SELECT date_format(g.pickup_date, 'yyyy-MM') AS month, t.tier, sum(g.trip_count) AS trips\n  FROM nyc_taxi.gold.zone_hour_demand g JOIN tiers t USING (pu_location_id)\n  GROUP BY 1, 2\n)\nSELECT month, tier, trips,\n       round(100 * trips / first_value(trips) OVER (PARTITION BY tier ORDER BY month), 1) AS index_first_month_100\nFROM monthly"
+    },
+    {
+      "displayName": "Forecast vs actual by day",
+      "name": "forecast_daily_long",
+      "query": "WITH d AS (WITH landed AS (SELECT max(pickup_hour) AS last_hour FROM nyc_taxi.gold.zone_hour_demand)\nSELECT\n  to_date(p.pickup_hour) AS day,\n  p.model_version,\n  round(sum(p.predicted_trips)) AS predicted_trips,\n  sum(coalesce(g.trip_count, 0)) AS actual_trips\nFROM nyc_taxi.gold.demand_predictions p\nCROSS JOIN landed\nLEFT JOIN nyc_taxi.gold.zone_hour_demand g\n  ON g.pu_location_id = p.pu_location_id AND g.pickup_hour = p.pickup_hour\nWHERE p.pickup_hour <= landed.last_hour\nGROUP BY 1, 2) SELECT day, 'forecast' AS series, predicted_trips AS trips FROM d UNION ALL SELECT day, 'actual' AS series, actual_trips AS trips FROM d"
+    },
+    {
+      "displayName": "Forecast weeks",
+      "name": "forecast_weeks",
+      "query": "WITH landed AS (SELECT max(pickup_hour) AS last_hour FROM nyc_taxi.gold.zone_hour_demand),\nweeks AS (\n  SELECT\n    p.forecast_origin,\n    p.model_version,\n    p.model_type,\n    max(p.pickup_hour) AS last_forecast_hour,\n    sum(p.predicted_trips) AS predicted,\n    sum(coalesce(g.trip_count, 0)) AS actual,\n    sum(abs(p.predicted_trips - coalesce(g.trip_count, 0))) AS abs_error\n  FROM nyc_taxi.gold.demand_predictions p\n  LEFT JOIN nyc_taxi.gold.zone_hour_demand g\n    ON g.pu_location_id = p.pu_location_id AND g.pickup_hour = p.pickup_hour\n  GROUP BY 1, 2, 3\n)\nSELECT\n  date_format(forecast_origin, 'yyyy-MM-dd') AS forecast_week,\n  model_version,\n  model_type,\n  round(predicted) AS predicted_trips,\n  CASE WHEN last_forecast_hour <= landed.last_hour THEN actual END AS actual_trips,\n  CASE WHEN last_forecast_hour <= landed.last_hour THEN round(abs_error / actual, 4) END AS wape,\n  CASE WHEN last_forecast_hour <= landed.last_hour THEN round((predicted - actual) / actual, 4) END AS bias,\n  CASE WHEN last_forecast_hour <= landed.last_hour THEN 'scored' ELSE 'waiting for actuals' END AS status\nFROM weeks CROSS JOIN landed"
+    },
+    {
+      "displayName": "Quarantine rate by month",
+      "name": "quality_by_month",
+      "query": "WITH s AS (SELECT source_month, count(*) AS n FROM nyc_taxi.silver.yellow_trips GROUP BY 1),\nq AS (SELECT source_month, count(*) AS n FROM nyc_taxi.silver.yellow_trips_quarantine GROUP BY 1)\nSELECT s.source_month AS month, s.n AS silver_rows, coalesce(q.n, 0) AS quarantined_rows,\n       round(100 * coalesce(q.n, 0) / (s.n + coalesce(q.n, 0)), 2) AS quarantined_pct\nFROM s LEFT JOIN q USING (source_month)"
+    }
+  ],
+  "pages": [
+    {
+      "displayName": "Monitoring",
+      "layout": [
+        {
+          "position": {
+            "height": 2,
+            "width": 6,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "name": "intro",
+            "textbox_spec": "# NYC taxi demand: model monitoring\nWAPE = sum of absolute errors / sum of actual trips (lower is better). Buckets: busy = top 20% of zones by volume, mid = next 30%, quiet = rest. **Note:** the June 2026 run recorded champion v7 under the old gate; under D-46 the champion was corrected to v6 on 2026-12-02. Quiet- and mid-zone demand dropped sharply in June 2026 (see the tier chart); the cause is not known from the data."
+          }
+        },
+        {
+          "position": {
+            "height": 4,
+            "width": 6,
+            "x": 0,
+            "y": 2
+          },
+          "widget": {
+            "name": "t_champion",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "champion_history",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`month`",
+                      "name": "month"
+                    },
+                    {
+                      "expression": "`champion_version_at_run`",
+                      "name": "champion_version_at_run"
+                    },
+                    {
+                      "expression": "`lightgbm_wape`",
+                      "name": "lightgbm_wape"
+                    },
+                    {
+                      "expression": "`historical_mean_wape`",
+                      "name": "historical_mean_wape"
+                    },
+                    {
+                      "expression": "`deployed_champion_wape`",
+                      "name": "deployed_champion_wape"
+                    },
+                    {
+                      "expression": "`seasonal_naive_wape`",
+                      "name": "seasonal_naive_wape"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "allowHTMLByDefault": false,
+              "condensed": true,
+              "encodings": {
+                "columns": [
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "month",
+                    "fieldName": "month",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100000,
+                    "preserveWhitespace": false,
+                    "title": "month",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "champion_version_at_run",
+                    "fieldName": "champion_version_at_run",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100001,
+                    "preserveWhitespace": false,
+                    "title": "champion_version_at_run",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "lightgbm_wape",
+                    "fieldName": "lightgbm_wape",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100002,
+                    "preserveWhitespace": false,
+                    "title": "lightgbm_wape",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "historical_mean_wape",
+                    "fieldName": "historical_mean_wape",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100003,
+                    "preserveWhitespace": false,
+                    "title": "historical_mean_wape",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "deployed_champion_wape",
+                    "fieldName": "deployed_champion_wape",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100004,
+                    "preserveWhitespace": false,
+                    "title": "deployed_champion_wape",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "seasonal_naive_wape",
+                    "fieldName": "seasonal_naive_wape",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100005,
+                    "preserveWhitespace": false,
+                    "title": "seasonal_naive_wape",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Champion decisions by replayed month (WAPE, all zones)"
+              },
+              "version": 1,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 0,
+            "y": 6
+          },
+          "widget": {
+            "name": "c_eval",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "eval_all",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`month`",
+                      "name": "month"
+                    },
+                    {
+                      "expression": "`wape`",
+                      "name": "wape"
+                    },
+                    {
+                      "expression": "`model`",
+                      "name": "model"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "x": {
+                  "axis": {
+                    "title": "Month"
+                  },
+                  "displayName": "Month",
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "axis": {
+                    "title": "WAPE"
+                  },
+                  "displayName": "WAPE",
+                  "fieldName": "wape",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "displayName": "model",
+                  "fieldName": "model",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "WAPE by month, all zones"
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 3,
+            "y": 6
+          },
+          "widget": {
+            "name": "c_tiers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "demand_by_tier",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`month`",
+                      "name": "month"
+                    },
+                    {
+                      "expression": "`index_first_month_100`",
+                      "name": "index_first_month_100"
+                    },
+                    {
+                      "expression": "`tier`",
+                      "name": "tier"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "x": {
+                  "axis": {
+                    "title": "Month"
+                  },
+                  "displayName": "Month",
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "axis": {
+                    "title": "Index"
+                  },
+                  "displayName": "Index",
+                  "fieldName": "index_first_month_100",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "displayName": "tier",
+                  "fieldName": "tier",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly trips by zone tier (first month = 100)"
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 6,
+            "x": 0,
+            "y": 12
+          },
+          "widget": {
+            "name": "c_daily",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "forecast_daily_long",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`day`",
+                      "name": "day"
+                    },
+                    {
+                      "expression": "`trips`",
+                      "name": "trips"
+                    },
+                    {
+                      "expression": "`series`",
+                      "name": "series"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "x": {
+                  "axis": {
+                    "title": "Day"
+                  },
+                  "displayName": "Day",
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "axis": {
+                    "title": "Trips"
+                  },
+                  "displayName": "Trips",
+                  "fieldName": "trips",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "displayName": "series",
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Forward forecast vs actual trips per day"
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 4,
+            "width": 6,
+            "x": 0,
+            "y": 18
+          },
+          "widget": {
+            "name": "t_weeks",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "forecast_weeks",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`forecast_week`",
+                      "name": "forecast_week"
+                    },
+                    {
+                      "expression": "`model_version`",
+                      "name": "model_version"
+                    },
+                    {
+                      "expression": "`model_type`",
+                      "name": "model_type"
+                    },
+                    {
+                      "expression": "`predicted_trips`",
+                      "name": "predicted_trips"
+                    },
+                    {
+                      "expression": "`actual_trips`",
+                      "name": "actual_trips"
+                    },
+                    {
+                      "expression": "`wape`",
+                      "name": "wape"
+                    },
+                    {
+                      "expression": "`bias`",
+                      "name": "bias"
+                    },
+                    {
+                      "expression": "`status`",
+                      "name": "status"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "allowHTMLByDefault": false,
+              "condensed": true,
+              "encodings": {
+                "columns": [
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "forecast_week",
+                    "fieldName": "forecast_week",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100000,
+                    "preserveWhitespace": false,
+                    "title": "forecast_week",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "model_version",
+                    "fieldName": "model_version",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100001,
+                    "preserveWhitespace": false,
+                    "title": "model_version",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "model_type",
+                    "fieldName": "model_type",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100002,
+                    "preserveWhitespace": false,
+                    "title": "model_type",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "predicted_trips",
+                    "fieldName": "predicted_trips",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100003,
+                    "preserveWhitespace": false,
+                    "title": "predicted_trips",
+                    "type": "integer",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "actual_trips",
+                    "fieldName": "actual_trips",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100004,
+                    "preserveWhitespace": false,
+                    "title": "actual_trips",
+                    "type": "integer",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "wape",
+                    "fieldName": "wape",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100005,
+                    "preserveWhitespace": false,
+                    "title": "wape",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "bias",
+                    "fieldName": "bias",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100006,
+                    "preserveWhitespace": false,
+                    "title": "bias",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  },
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "status",
+                    "fieldName": "status",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100007,
+                    "preserveWhitespace": false,
+                    "title": "status",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Forecast weeks"
+              },
+              "version": 1,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 0,
+            "y": 22
+          },
+          "widget": {
+            "name": "t_quality",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "quality_by_month",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`month`",
+                      "name": "month"
+                    },
+                    {
+                      "expression": "`silver_rows`",
+                      "name": "silver_rows"
+                    },
+                    {
+                      "expression": "`quarantined_rows`",
+                      "name": "quarantined_rows"
+                    },
+                    {
+                      "expression": "`quarantined_pct`",
+                      "name": "quarantined_pct"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "allowHTMLByDefault": false,
+              "condensed": true,
+              "encodings": {
+                "columns": [
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "month",
+                    "fieldName": "month",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100000,
+                    "preserveWhitespace": false,
+                    "title": "month",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "silver_rows",
+                    "fieldName": "silver_rows",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100001,
+                    "preserveWhitespace": false,
+                    "title": "silver_rows",
+                    "type": "integer",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "quarantined_rows",
+                    "fieldName": "quarantined_rows",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100002,
+                    "preserveWhitespace": false,
+                    "title": "quarantined_rows",
+                    "type": "integer",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "quarantined_pct",
+                    "fieldName": "quarantined_pct",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100003,
+                    "preserveWhitespace": false,
+                    "title": "quarantined_pct",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Rows quarantined by source month"
+              },
+              "version": 1,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 3,
+            "x": 3,
+            "y": 22
+          },
+          "widget": {
+            "name": "t_eval",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "eval_by_month",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`month`",
+                      "name": "month"
+                    },
+                    {
+                      "expression": "`model`",
+                      "name": "model"
+                    },
+                    {
+                      "expression": "`bucket`",
+                      "name": "bucket"
+                    },
+                    {
+                      "expression": "`wape`",
+                      "name": "wape"
+                    },
+                    {
+                      "expression": "`mae`",
+                      "name": "mae"
+                    },
+                    {
+                      "expression": "`rmse`",
+                      "name": "rmse"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "allowHTMLByDefault": false,
+              "condensed": true,
+              "encodings": {
+                "columns": [
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "month",
+                    "fieldName": "month",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100000,
+                    "preserveWhitespace": false,
+                    "title": "month",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "model",
+                    "fieldName": "model",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100001,
+                    "preserveWhitespace": false,
+                    "title": "model",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "left",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "string",
+                    "displayName": "bucket",
+                    "fieldName": "bucket",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100002,
+                    "preserveWhitespace": false,
+                    "title": "bucket",
+                    "type": "string",
+                    "useMonospaceFont": false,
+                    "visible": true
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "wape",
+                    "fieldName": "wape",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100003,
+                    "preserveWhitespace": false,
+                    "title": "wape",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "mae",
+                    "fieldName": "mae",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100004,
+                    "preserveWhitespace": false,
+                    "title": "mae",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  },
+                  {
+                    "alignContent": "right",
+                    "allowHTML": false,
+                    "allowSearch": false,
+                    "booleanValues": [
+                      "false",
+                      "true"
+                    ],
+                    "displayAs": "number",
+                    "displayName": "rmse",
+                    "fieldName": "rmse",
+                    "highlightLinks": false,
+                    "imageHeight": "",
+                    "imageTitleTemplate": "{{ @ }}",
+                    "imageUrlTemplate": "{{ @ }}",
+                    "imageWidth": "",
+                    "linkOpenInNewTab": true,
+                    "linkTextTemplate": "{{ @ }}",
+                    "linkTitleTemplate": "{{ @ }}",
+                    "linkUrlTemplate": "{{ @ }}",
+                    "order": 100005,
+                    "preserveWhitespace": false,
+                    "title": "rmse",
+                    "type": "float",
+                    "useMonospaceFont": false,
+                    "visible": true,
+                    "numberFormat": "0.0000"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "WAPE / MAE / RMSE by month, model and bucket"
+              },
+              "version": 1,
+              "widgetType": "table"
+            }
+          }
+        }
+      ],
+      "name": "monitoring"
+    }
+  ]
+}

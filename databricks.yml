@@ -10,6 +10,10 @@ variables:
   catalog:
     description: Unity Catalog catalog for all project objects (D-18). Must match nyc_taxi.config.DEFAULT_CATALOG.
     default: nyc_taxi
+  warehouse_id:
+    description: SQL warehouse for the dashboard (Free Edition has one, 2X-Small). Looked up by name at deploy (D-47).
+    lookup:
+      warehouse: "Serverless Starter Warehouse"
   serverless_env_version:
     description: Serverless environment version for Python job tasks (D-19).
     default: "6"
@@ -22,6 +26,7 @@ sync:
     - phase0/**  # Phase 0 test bundle; kept in git as evidence, not deployed (D-20)
     - reports/**
     - docs/**
+    - src/dashboards/sql/**  # source for the dashboard JSON; not needed in the workspace
     - tests/**
 
 targets:
