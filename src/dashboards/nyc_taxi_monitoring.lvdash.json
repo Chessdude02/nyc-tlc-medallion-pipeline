@@ -8,7 +8,7 @@
     {
       "displayName": "WAPE by month, all zones",
       "name": "eval_all",
-      "query": "SELECT * FROM (SELECT\n  replace(split, 'eval_', '') AS month,\n  model,\n  bucket,\n  round(wape, 4) AS wape,\n  round(mae, 3) AS mae,\n  round(rmse, 3) AS rmse,\n  model_version AS champion_version_at_run\nFROM nyc_taxi.ml.model_evaluation\nWHERE split LIKE 'eval_%'\nQUALIFY row_number() OVER (PARTITION BY split, model, bucket ORDER BY run_utc DESC) = 1) WHERE bucket = 'all'"
+      "query": "SELECT *, to_date(concat(month, '-01')) AS month_start FROM (SELECT\n  replace(split, 'eval_', '') AS month,\n  model,\n  bucket,\n  round(wape, 4) AS wape,\n  round(mae, 3) AS mae,\n  round(rmse, 3) AS rmse,\n  model_version AS champion_version_at_run\nFROM nyc_taxi.ml.model_evaluation\nWHERE split LIKE 'eval_%'\nQUALIFY row_number() OVER (PARTITION BY split, model, bucket ORDER BY run_utc DESC) = 1) WHERE bucket = 'all'"
     },
     {
       "displayName": "WAPE by month and bucket",
@@ -18,7 +18,7 @@
     {
       "displayName": "Demand index by tier",
       "name": "demand_by_tier",
-      "query": "WITH first_day AS (SELECT min(pickup_date) AS d FROM nyc_taxi.gold.zone_hour_demand),\nbase AS (\n  SELECT pu_location_id, sum(trip_count) AS trips\n  FROM nyc_taxi.gold.zone_hour_demand CROSS JOIN first_day\n  WHERE pickup_date < add_months(first_day.d, 3)\n  GROUP BY pu_location_id\n),\ntiers AS (\n  SELECT pu_location_id,\n         CASE WHEN percent_rank() OVER (ORDER BY trips DESC) < 0.2 THEN 'busy'\n              WHEN percent_rank() OVER (ORDER BY trips DESC) < 0.5 THEN 'mid'\n              ELSE 'quiet' END AS tier\n  FROM base\n),\nmonthly AS (\n  SELECT date_format(g.pickup_date, 'yyyy-MM') AS month, t.tier, sum(g.trip_count) AS trips\n  FROM nyc_taxi.gold.zone_hour_demand g JOIN tiers t USING (pu_location_id)\n  GROUP BY 1, 2\n)\nSELECT month, tier, trips,\n       round(100 * trips / first_value(trips) OVER (PARTITION BY tier ORDER BY month), 1) AS index_first_month_100\nFROM monthly"
+      "query": "WITH first_day AS (SELECT min(pickup_date) AS d FROM nyc_taxi.gold.zone_hour_demand),\nbase AS (\n  SELECT pu_location_id, sum(trip_count) AS trips\n  FROM nyc_taxi.gold.zone_hour_demand CROSS JOIN first_day\n  WHERE pickup_date < add_months(first_day.d, 3)\n  GROUP BY pu_location_id\n),\ntiers AS (\n  SELECT pu_location_id,\n         CASE WHEN percent_rank() OVER (ORDER BY trips DESC) < 0.2 THEN 'busy'\n              WHEN percent_rank() OVER (ORDER BY trips DESC) < 0.5 THEN 'mid'\n              ELSE 'quiet' END AS tier\n  FROM base\n),\nmonthly AS (\n  SELECT date_format(g.pickup_date, 'yyyy-MM') AS month, t.tier, sum(g.trip_count) AS trips\n  FROM nyc_taxi.gold.zone_hour_demand g JOIN tiers t USING (pu_location_id)\n  GROUP BY 1, 2\n)\nSELECT month, to_date(concat(month, '-01')) AS month_start, tier, trips,\n       round(100 * trips / first_value(trips) OVER (PARTITION BY tier ORDER BY month), 1) AS index_first_month_100\nFROM monthly"
     },
     {
       "displayName": "Forecast vs actual by day",
@@ -273,6 +273,10 @@
                 "showTitle": true,
                 "title": "Champion decisions by replayed month (WAPE, all zones)"
               },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "paginationSize": "default",
+              "withRowNumber": false,
               "version": 1,
               "widgetType": "table"
             }
@@ -295,8 +299,8 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "expression": "`month`",
-                      "name": "month"
+                      "expression": "`month_start`",
+                      "name": "month_start"
                     },
                     {
                       "expression": "`wape`",
@@ -317,9 +321,9 @@
                     "title": "Month"
                   },
                   "displayName": "Month",
-                  "fieldName": "month",
+                  "fieldName": "month_start",
                   "scale": {
-                    "type": "categorical"
+                    "type": "temporal"
                   }
                 },
                 "y": {
@@ -342,10 +346,10 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "WAPE by month, all zones"
+                "title": "WAPE by month, all zones (lower is better)"
               },
               "version": 3,
-              "widgetType": "bar"
+              "widgetType": "line"
             }
           }
         },
@@ -366,8 +370,8 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "expression": "`month`",
-                      "name": "month"
+                      "expression": "`month_start`",
+                      "name": "month_start"
                     },
                     {
                       "expression": "`index_first_month_100`",
@@ -388,9 +392,9 @@
                     "title": "Month"
                   },
                   "displayName": "Month",
-                  "fieldName": "month",
+                  "fieldName": "month_start",
                   "scale": {
-                    "type": "categorical"
+                    "type": "temporal"
                   }
                 },
                 "y": {
@@ -484,10 +488,10 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Forward forecast vs actual trips per day"
+                "title": "Forward forecast vs actual trips per day (only forecast weeks with actuals)"
               },
               "version": 3,
-              "widgetType": "line"
+              "widgetType": "scatter"
             }
           }
         },
@@ -774,6 +778,10 @@
                 "showTitle": true,
                 "title": "Forecast weeks"
               },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "paginationSize": "default",
+              "withRowNumber": false,
               "version": 1,
               "widgetType": "table"
             }
@@ -937,6 +945,10 @@
                 "showTitle": true,
                 "title": "Rows quarantined by source month"
               },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "paginationSize": "default",
+              "withRowNumber": false,
               "version": 1,
               "widgetType": "table"
             }
@@ -1162,6 +1174,10 @@
                 "showTitle": true,
                 "title": "WAPE / MAE / RMSE by month, model and bucket"
               },
+              "invisibleColumns": [],
+              "itemsPerPage": 25,
+              "paginationSize": "default",
+              "withRowNumber": false,
               "version": 1,
               "widgetType": "table"
             }

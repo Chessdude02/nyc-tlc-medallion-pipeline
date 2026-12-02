@@ -111,6 +111,7 @@ def test_demand_by_tier_indexes_first_month(tables):
     assert rows[("2026-01", "busy")].index_first_month_100 == 100.0
     assert rows[("2026-05", "busy")].trips == 127  # 120 at 08:00 + 7 at 09:00
     assert {t for _, t in rows} == {"busy", "mid", "quiet"}
+    assert rows[("2026-05", "busy")].month_start == date(2026, 5, 1)
 
 
 def test_quality_by_month(tables):
@@ -136,3 +137,26 @@ def test_every_widget_field_exists_in_its_dataset(tables):
             assert ds in columns, (w["widget"]["name"], ds)
             missing = {f["name"] for f in q["query"]["fields"]} - columns[ds]
             assert not missing, (w["widget"]["name"], missing)
+
+
+def test_table_widgets_carry_the_example_keys():
+    """Without these keys Databricks rejected every table ("Invalid widget definition", 2026-12-02)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "build_dashboard", Path(__file__).resolve().parents[1] / "scripts" / "build_dashboard.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    tables = [
+        w["widget"]["spec"]
+        for w in mod.build()["pages"][0]["layout"]
+        if w["widget"].get("spec", {}).get("widgetType") == "table"
+    ]
+    assert len(tables) == 4
+    for t in tables:
+        assert {"invisibleColumns", "itemsPerPage", "paginationSize", "withRowNumber"} <= set(t)
+    kinds = {
+        w["widget"]["spec"]["widgetType"] for w in mod.build()["pages"][0]["layout"] if "spec" in w["widget"]
+    }
+    assert "bar" not in kinds  # stacked bars added WAPE across models

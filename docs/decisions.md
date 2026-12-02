@@ -681,7 +681,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Factors:** Readable, tested SQL; the dashboard is part of `bundle deploy`.
 - **Trade-offs accepted:** Hand-written dashboard JSON can be rejected or render differently than intended on Databricks (not testable locally); the warehouse name "Serverless Starter Warehouse" is assumed from the UI. Tier boundaries use the first 3 landed months, so they move if older months are added (D-48).
 - **Expected effect:** `bundle deploy` creates the dashboard; all widgets show data.
-- **Actual measured effect:** not measured yet
+- **Actual measured effect:** (filled 2026-12-02, first deploy) Dashboard deployed with the warehouse lookup. The 3 charts rendered with real data (tier chart shows June: quiet ≈ 45, mid ≈ 80, busy ≈ 107 vs first month = 100). All 4 tables showed "Invalid widget definition is imported" (missing `invisibleColumns`, `itemsPerPage`, `paginationSize`, `withRowNumber` vs the example). The WAPE bar chart stacked the models (meaningless sums) and the daily line connected May 7 to Jun 1 across weeks with no forecast. Fixed: table keys added, WAPE → line chart, daily → scatter, months as dates; test added. Second deploy not checked yet.
 - **Evidence:** `src/dashboards/sql/*.sql`, `scripts/build_dashboard.py`, `resources/dashboard.yml`, `tests/test_dashboard_sql.py` (7 tests), CI step "Dashboard JSON is up to date"; docs https://docs.databricks.com/aws/en/dev-tools/bundles/resources (dashboards), https://docs.databricks.com/aws/en/dev-tools/bundles/variables (lookup)
 - **Related:** D-36, D-44, D-46
 

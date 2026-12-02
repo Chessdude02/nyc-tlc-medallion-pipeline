@@ -28,7 +28,11 @@ def sql(name: str) -> str:
 # dataset id -> (display name, query)
 DATASETS = {
     "champion_history": ("Champion decisions", sql("champion_history")),
-    "eval_all": ("WAPE by month, all zones", f"SELECT * FROM ({sql('eval_by_month')}) WHERE bucket = 'all'"),
+    "eval_all": (
+        "WAPE by month, all zones",
+        "SELECT *, to_date(concat(month, '-01')) AS month_start "
+        f"FROM ({sql('eval_by_month')}) WHERE bucket = 'all'",
+    ),
     "eval_by_month": ("WAPE by month and bucket", sql("eval_by_month")),
     "demand_by_tier": ("Demand index by tier", sql("demand_by_tier")),
     "forecast_daily_long": (
@@ -100,6 +104,12 @@ def table(name: str, title: str, dataset: str, cols: list[tuple[str, str]], pos:
                 "condensed": True,
                 "encodings": {"columns": [column(c, k, i) for i, (c, k) in enumerate(cols)]},
                 "frame": {"showTitle": True, "title": title},
+                # These four keys are in Databricks' example; without them every table showed
+                # "Invalid widget definition is imported" (first deploy, 2026-12-02).
+                "invisibleColumns": [],
+                "itemsPerPage": 25,
+                "paginationSize": "default",
+                "withRowNumber": False,
                 "version": 1,
                 "widgetType": "table",
             },
@@ -174,11 +184,11 @@ def build() -> dict:
             pos(0, 2, 6, 4),
         ),
         chart(
-            "bar",
+            "line",
             "c_eval",
-            "WAPE by month, all zones",
+            "WAPE by month, all zones (lower is better)",
             "eval_all",
-            ("month", "Month", "categorical"),
+            ("month_start", "Month", "temporal"),
             ("wape", "WAPE", "quantitative"),
             "model",
             pos(0, 6, 3, 6),
@@ -188,15 +198,15 @@ def build() -> dict:
             "c_tiers",
             "Monthly trips by zone tier (first month = 100)",
             "demand_by_tier",
-            ("month", "Month", "categorical"),
+            ("month_start", "Month", "temporal"),
             ("index_first_month_100", "Index", "quantitative"),
             "tier",
             pos(3, 6, 3, 6),
         ),
         chart(
-            "line",
+            "scatter",
             "c_daily",
-            "Forward forecast vs actual trips per day",
+            "Forward forecast vs actual trips per day (only forecast weeks with actuals)",
             "forecast_daily_long",
             ("day", "Day", "temporal"),
             ("trips", "Trips", "quantitative"),

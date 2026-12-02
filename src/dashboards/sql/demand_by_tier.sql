@@ -19,6 +19,6 @@ monthly AS (
   FROM nyc_taxi.gold.zone_hour_demand g JOIN tiers t USING (pu_location_id)
   GROUP BY 1, 2
 )
-SELECT month, tier, trips,
+SELECT month, to_date(concat(month, '-01')) AS month_start, tier, trips,
        round(100 * trips / first_value(trips) OVER (PARTITION BY tier ORDER BY month), 1) AS index_first_month_100
 FROM monthly

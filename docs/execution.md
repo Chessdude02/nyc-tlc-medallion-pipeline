@@ -401,6 +401,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Champion replaced by a worse model (**happened 2026-12-01**, June run) | `champion_deployed` WAPE below the new LightGBM's on the same month | old gate promoted anyway | fixed by D-46; correct the alias with `databricks registered-models set-alias … champion <version>` and re-score with `databricks bundle run replay_retrain --only batch_score` |
 | No `champion` alias | `retrain_evaluate` or `batch_score` fails getting the alias | job stops | run `train_model` (Phase 4) once |
 | Warehouse name lookup fails at deploy | `bundle deploy`: no warehouse named "Serverless Starter Warehouse" | dashboard not deployed | `databricks warehouses list -p nyc-free`; put the real name in `databricks.yml` (`variables.warehouse_id.lookup`) |
+| Tables show "Invalid widget definition is imported" (**happened 2026-12-02**) | every table widget empty with that message | charts still render | table spec needs `invisibleColumns`, `itemsPerPage`, `paginationSize`, `withRowNumber` (as in the Databricks example); test `test_table_widgets_carry_the_example_keys` |
 | Dashboard widget empty or broken | widget shows an error / no data | dashboard still deploys | check the dataset query in `src/dashboards/sql`; rebuild with `scripts/build_dashboard.py`; tests check field names locally |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
 | Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
@@ -804,7 +805,10 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   `replay_retrain` 3.21, `train_model` 1.33, `pipeline_report` 1.08, `phase0_feasibility` 0.22, `landing_inventory` 0.17,
   `smoke_import` 0.01 DBU. No quota stop so far. Rows in `reports/metrics.csv` (run_id `billing_to_2026-12-01`).
 
-**Open items:** deploy + check the dashboard; owner decides D-47 and D-48 step 1.
+- First dashboard deploy (2026-12-02): charts OK; 4 tables invalid; WAPE bars stacked; daily line bridged a 3-week gap. Fixed in the
+  generator (table keys from the example, line/scatter instead of bar/line, months as dates); 8 dashboard tests pass.
+
+**Open items:** redeploy + check the dashboard; owner decides D-47 and D-48 step 1.
 
 **Next actions**
 - [ ] Owner: `databricks warehouses list -p nyc-free` (check the warehouse name), `databricks bundle deploy`, open the dashboard — send a screenshot
