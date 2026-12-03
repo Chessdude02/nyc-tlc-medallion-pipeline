@@ -828,7 +828,9 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
 - **Dashboard second deploy (2026-12-03, owner screenshots):** tables render; charts as intended. Forecast weeks table was unsorted (no `ORDER BY` in the table queries) — fixed in 3 SQL files + test `test_table_queries_come_back_sorted`; 82 tests pass.
 - **Forward forecast weeks, all scored (from the dashboard):** 2026-05-01..07 v5 WAPE 0.1671 (bias −3.9%); 2026-06-01..07 v6 0.1844 (bias −7.0%); **2026-07-01..07 v6 0.4062, bias +28.9%** (860,481 predicted vs 667,435 actual). The July week holds the July 4 weekend (Saturday; the federal holiday is observed Friday July 3). Two likely causes, not yet tested: (1) v6 trained on 2026-01..06 only and never saw a summer holiday week; (2) `features/calendar.py` flags 2026-07-04 but not the observed day 2026-07-03. 2026-08-01..07 (v8) waits for actuals.
 
-**Open items:** owner decision on D-49; step-1 cost once billing catches up; redeploy check for the sort fix; July-week miss (holiday handling); explicit approval of D-47 and
+- **Step-1 cost (billing, queried 2026-12-03):** daily DBU totals 2026-12-01 5.64, 2026-12-02 6.28 (step-1 day; includes all other use that day, so an upper bound). No quota stop. Per-resource split for 2026-12-02: not measured.
+
+**Open items:** owner decision on D-49; redeploy check for the sort fix; July-week miss (holiday handling); explicit approval of D-47 and
 D-48; step 2 decision.
 
 **Next actions**
