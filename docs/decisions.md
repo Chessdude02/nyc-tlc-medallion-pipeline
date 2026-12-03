@@ -33,14 +33,14 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-24 | 2026-11-29 | Decided | Months: history 2026-01 to 2026-03 in landing; replay 2026-04 to 2026-06 held back; scale up backwards (6 → from 2025-10, 12 → from 2025-04) | D-05, D-08, D-17 |
 | D-25 | 2026-11-29 | Decided | Landed row counts come from a Databricks inventory job (Parquet footer rows + SHA-256 vs local manifest), saved to `raw.landing_inventory` | D-05, D-17 |
 | D-26 | 2026-11-29 | Decided | Timestamps are New York local wall-clock time stored as TIMESTAMP_NTZ; no time-zone conversion | D-27, D-30 |
-| D-27 | 2026-11-29 | Decided | Data quality: 8 quarantine rules + duplicates → quarantine table; 4 warn rules; 2 fail rules | D-26, D-28 |
+| D-27 | 2026-11-29 | Decided (`non_negative_amounts` quarantine rule superseded by D-49) | Data quality: 8 quarantine rules + duplicates → quarantine table; 4 warn rules; 2 fail rules | D-26, D-28 |
 | D-28 | 2026-11-29 | Decided | Silver and gold are materialized views; gold `zone_hour_demand` holds observed hours only (zeros filled in Phase 4) + `daily_borough_summary` | D-03, D-07, D-27 |
 | D-29 | 2026-11-29 | Decided | Bronze = Auto Loader streaming table, inferred schema, default `addNewColumns`; pipeline stays in development mode (no auto-retry) | D-22, D-24 |
 | D-30 | 2026-11-29 | Decided | Verification: PySpark 4.2.1 unit tests in CI (Java 17); validate-only pipeline update; `pipeline_report` job checks row accounting, landed counts and hour pattern | D-21, D-25, D-26 |
 | D-31 | 2026-11-29 | Decided | Every pipeline table sets `delta.feature.timestampNtz = supported` (needed for TIMESTAMP_NTZ columns) | D-26, D-30 |
 | D-32 | 2026-11-30 | Decided | Gold reads the zone lookup file directly (not `silver.taxi_zones`); report checks borough coverage and gold trips = silver rows | D-28, D-30 |
 | D-33 | 2026-11-30 | Decided | Forecast horizon 7 days: every feature is at least 168 h older than the target hour | D-07, D-34 |
-| D-34 | 2026-11-30 | Decided | Feature table: dense zone × local-hour grid (zeros filled, DST gap hour removed), lags, rolling and long-run slot means, calendar + US holidays | D-26, D-28, D-33 |
+| D-34 | 2026-11-30 | Decided (holiday definition: D-50 proposed) | Feature table: dense zone × local-hour grid (zeros filled, DST gap hour removed), lags, rolling and long-run slot means, calendar + US holidays | D-26, D-28, D-33 |
 | D-35 | 2026-11-30 | Decided | Time split: 7-day warm-up, train, then 14-day validation, then 14-day test (last days) | D-33 |
 | D-36 | 2026-11-30 | Decided | Metrics MAE/RMSE/WAPE overall and by zone volume bucket (busy 20% / mid 30% / quiet 50% of zones, from train); baselines seasonal naive + historical mean | D-07, D-09 |
 | D-37 | 2026-11-30 | Decided (registration part superseded by D-40) | LightGBM learns the correction to a leak-free long-run slot mean; L1 objective; 4 candidates chosen on validation; native Booster in MLflow | D-04, D-36 |
@@ -53,9 +53,10 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-44 | 2026-11-30 | Decided | Batch scoring: the champion forecasts the 168 hours after the last landed day into `gold.demand_predictions`; rows for the same forecast origin are replaced | D-33, D-40 |
 | D-45 | 2026-11-30 | Decided | Job `replay_retrain`: 7 tasks in a chain, monthly schedule PAUSED, pipeline task retried once (schema change), one run at a time | D-22, D-29, D-41 |
 | D-46 | 2026-12-02 | Decided | Gate also requires the challenger to beat the deployed champion on the new month (same history) — replaces the reference part of D-43 | D-42, D-43 |
-| D-47 | 2026-12-02 | Proposed | Monitoring = one AI/BI dashboard in the bundle, built from SQL files by a script; queries tested on local Spark | D-36, D-44, D-46 |
-| D-48 | 2026-12-02 | Proposed | Scale-up path: add older history in 3-month steps (9, then 12 months) and land 2026-07..09 as new replay months; owner approves each step | D-05, D-24, D-46 |
-| D-49 | 2026-12-02 | Proposed | Quarantine only negative-fare rows that reverse a matching positive trip (`refund_reversal`); keep other negative-amount rows as trips (warn) and exclude negative fares from fare averages — replaces `non_negative_amounts` as a quarantine rule (D-27) | D-27, D-48 |
+| D-47 | 2026-12-02 | Decided | Monitoring = one AI/BI dashboard in the bundle, built from SQL files by a script; queries tested on local Spark | D-36, D-44, D-46 |
+| D-48 | 2026-12-02 | Decided | Scale-up path: add older history in 3-month steps (9, then 12 months) and land 2026-07..09 as new replay months; owner approves each step | D-05, D-24, D-46 |
+| D-49 | 2026-12-02 | Decided | Quarantine only negative-fare rows that reverse a matching positive trip (`refund_reversal`); keep other negative-amount rows as trips (warn) and exclude negative fares from fare averages — replaces `non_negative_amounts` as a quarantine rule (D-27) | D-27, D-48 |
+| D-50 | 2026-12-03 | Proposed | Holiday feature: also flag the observed weekday off (Fri for a Saturday holiday, Mon for a Sunday one) and add a `days_to_holiday` style proximity feature — would replace the holiday definition in D-34 | D-34, D-36, D-46 |
 
 ---
 
@@ -403,7 +404,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-27, D-30
 
 ## D-27: Data quality rules and what happens on failure
-- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat)
+- **Date:** 2026-11-29 · **Status:** Decided (2026-11-30: owner approved D-26, D-27, D-29, D-30, D-31 in chat); the `non_negative_amounts` quarantine rule is **Superseded by D-49** (2026-12-03)
 - **Context:** The master prompt asks for expectations with drop vs warn vs fail, each choice logged, and a quarantine table with a reason. Rules were set after profiling the real 2026-01 file locally (3,724,889 rows; see the Phase 3 log). The documented pattern: flag rows in a private table with `expect_all` (metrics), then split into valid and quarantined.
 - **Rules and actions:**
   - **Quarantine** (row goes to `silver.yellow_trips_quarantine` with all failed rule names and `primary_reason`): `pickup_ts_present`, `dropoff_ts_present`, `positive_duration` (dropoff after pickup; 1.21% of 2026-01, zero-length records), `duration_at_most_24h`, `pickup_in_file_month` (7 rows in 2026-01), `known_pickup_zone` (IDs 1–263; 264 "Unknown" and 265 "Outside of NYC" cannot be used for zone demand; 0.16%), `distance_0_to_200_miles`, `non_negative_amounts` (fare and total ≥ 0; 1.07%, refunds/voids), plus `duplicate` (exact copy of all trip columns; later copy quarantined; 0 in 2026-01).
@@ -672,7 +673,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-42, D-43
 
 ## D-47: Monitoring dashboard
-- **Date:** 2026-12-02 · **Status:** Proposed
+- **Date:** 2026-12-02 · **Status:** Decided (2026-12-03: owner approved D-47, D-48, D-49 in chat)
 - **Context:** Master prompt: an AI/BI dashboard (or SQL queries) on predictions vs actuals and error by month, so drift after each replayed month is visible. Bundles deploy dashboards from a `.lvdash.json` file plus a `warehouse_id` (docs, dashboards resource); the JSON format is not documented on that page, so it is copied from Databricks' bundle example (`databricks/bundle-examples`, `knowledge_base/dashboard_nyc_taxi`).
 - **Options considered:**
   - (a) Six SQL files in `src/dashboards/sql/` (eval by month, champion history, forecast weeks, forecast vs actual per day, demand by zone tier indexed to the first month, quarantine rate by month); `scripts/build_dashboard.py` assembles them into `src/dashboards/nyc_taxi_monitoring.lvdash.json` (1 page: intro note, 5 tables, 3 charts); bundle resource `resources/dashboard.yml`; warehouse found by name with a `lookup` variable; CI fails if the JSON is out of date; every query is run in tests on local Spark tables with the same names and columns, and every widget field is checked against the query's real output columns — chosen.
@@ -687,13 +688,13 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-36, D-44, D-46
 
 ## D-48: Scale-up path
-- **Date:** 2026-12-02 · **Status:** Proposed · **Would replace:** the scale-up part of D-24 ("extend history backwards, replay window fixed")
+- **Date:** 2026-12-02 · **Status:** Decided (2026-12-03: owner approved D-47, D-48, D-49 in chat); this covers step 1 (already run) and step 2 · **Replaces:** the scale-up part of D-24 ("extend history backwards, replay window fixed")
 - **Context:** D-05: start small, scale one step at a time with approval, report only rows processed. Now landed: 2026-01..06 (6 months, 22,381,388 silver rows); the replay folder is empty, so D-46 has not yet decided a fresh month on Databricks. Measured cost so far (no quota stop seen): first full pipeline update 107 s; training job task 99 s; replay runs 5.3–8.3 min land→complete. (added 2026-12-01) `system.billing.usage` **is readable on Free Edition**. Use 2026-11-28..12-01: jobs serverless 12.91 DBU, serverless SQL 5.42 DBU, storage 1.89 DSU, all-purpose 0.17 DBU, real-time inference 0.10 DBU (no serving endpoint was created by this project; unexplained). By resource: pipeline 6.26 DBU (all updates), `replay_retrain` 3.21 (3 runs + 1 re-score), `train_model` 1.33 (3 attempts), `pipeline_report` 1.08, others 0.40. Estimate (derived, not measured per run): ≈2 DBU per replay month including its pipeline update. No quota stop seen at ~20 DBU over 4 days; the daily limit is not published. Source footers (`reports/tlc_source_footers.csv`): 2025-10..12 = 12,915,149 rows; 2025-07..09 = 11,724,069 rows; 2026-07..09 = 10,742,869 rows.
 - **Options considered:**
   - (a) Two approved steps. **Step 1:** land 2025-10..12 (history becomes 9 months) and put 2026-07 into `replay/`; one replay run (D-46 decides a fresh month with 9 months of history). **Step 2 (only if step 1's runtime and quota are fine):** land 2025-07..09 (12 months) and put 2026-08..09 into `replay/`; two replay runs — proposed.
   - (b) Jump straight to 12 months — larger single quota risk; the master prompt asks for one step at a time.
   - (c) Only add older history (D-24's original plan) — no fresh month for D-46 to decide.
-- **Decision:** pending owner approval, step by step.
+- **Decision:** (a). (2026-12-03) Owner approved; step 2 runs after the D-49 pipeline update.
 - **Factors:** Each step measures cost before the next; new replay months test D-46 for real.
 - **Trade-offs accepted:** The feature table loaded into pandas grows from ~1.13M rows (6 months: 181 days × 24 h × 260 zones) to ~2.85M (15 months, 2025-07..2026-09); serverless driver memory is not documented, so step 1 is also a memory check. 2025-11-02 has the DST fall-back hour: two local 01:00 hours merge into one (D-34), so that hour's demand doubles — one hour, documented, not fixed. Dashboard tiers move to the new first 3 months.
 - **Expected effect:** step 1 adds ~12.9M source rows; step 2 ~11.7M more.
@@ -702,16 +703,31 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-05, D-24, D-46
 
 ## D-49: Negative amounts — quarantine reversals, keep trips
-- **Date:** 2026-12-02 · **Status:** Proposed · **Would replace:** the `non_negative_amounts` quarantine rule of D-27
+- **Date:** 2026-12-02 · **Status:** Decided (2026-12-03: owner approved D-47, D-48, D-49 in chat) · **Replaces:** the `non_negative_amounts` quarantine rule of D-27
 - **Context:** After D-48 step 1, the new months quarantined ~6.3% of rows vs ~2.0% before. Local check of the real files with the project's own rules (build container): 2025-11 quarantined 11.1%, almost all from `non_negative_amounts` (395,587 rows). Negative fare or total rows per month: 2025-10 321,716 (7.3%), 2025-11 395,587 (9.5%), 2025-12 48,887 (1.1%), 2026-01 40,002 (1.1%) — all vendor 2. In 2025-12 and 2026-01 most negative rows have an exact positive "twin" (same pickup/dropoff time, zones, |fare|): 43,230 of 48,887 and 35,171 of 40,002, i.e. reversals. In 2025-10/11 the extra rows are payment type 0 (253,276 and 346,979; ~35 in other months), mostly without a twin (61,076 and 43,118 twins only), concentrated 2025-10-23..11-15, and mostly with negative fare but positive total. They behave like real trips with an odd fare record. The official meaning of payment type 0 could not be checked: the TLC data dictionary on www.nyc.gov returned HTTP 403 to an automated request.
 - **Options considered:**
   - (a) Quarantine a negative-fare row only when a positive twin exists (`refund_reversal`); keep other negative-amount rows in silver with a warn rule; compute gold fare averages over non-negative fares only — proposed.
   - (b) Keep D-27 as is and document the gap — silver/gold undercount Oct–Nov 2025 trips by ~7–9% and the model trains on that.
   - (c) Keep all negative rows — reversals would double-count cancelled trips.
-- **Decision:** pending owner approval (changes a Decided rule).
+- **Decision:** (a). (2026-12-03) Owner approved.
 - **Factors:** demand counts should not depend on how a fare was recorded; reversals are still removed.
 - **Trade-offs accepted:** the twin match needs a self-join in `flag_trips` (more compute on each update; to be measured). The positive original of a reversal stays in silver (D-27 limitation unchanged). Meaning of payment type 0 unverified.
 - **Expected effect (local estimate):** trips returned to silver ≈ 260,600 (2025-10), 352,500 (2025-11), 5,700 (2025-12), 4,800 (2026-01); quarantine rate in Oct–Nov drops from ~7–11% to ~2–3%.
-- **Actual measured effect:** not measured yet
-- **Evidence:** local analysis scripts on the real TLC files (results in `docs/execution.md` Phase 6 log); pipeline report after D-48 step 1
+- **Actual measured effect:** not measured yet. (added 2026-12-03) Implemented: `refund_reversal` = negative fare and a row with a positive fare in the same window (pickup_ts, dropoff_ts, pu_location_id, do_location_id, |fare_amount|); a window over the flagged rows, not a self-join. `non_negative_amounts` is now a warn rule. Gold `avg_fare` ignores negative fares; `total_amount_sum` still includes negative totals. Databricks rows returned and extra runtime: not measured yet (needs a pipeline update).
+- **Evidence:** (added 2026-12-03) `src/nyc_taxi/transforms/trips.py` (`REFUND_REASON`, `flag_trips`), `src/nyc_taxi/transforms/gold.py` (`_avg_fare`), `tests/test_transforms.py::test_refund_reversal_needs_a_matching_positive_trip`, `::test_gold_fare_averages_skip_negative_fares`; local analysis scripts on the real TLC files (results in `docs/execution.md` Phase 6 log); pipeline report after D-48 step 1
 - **Related:** D-27, D-48
+
+## D-50: Holiday feature — observed day off and holiday proximity
+- **Date:** 2026-12-03 · **Status:** Proposed · **Would replace:** the holiday definition in D-34 (`is_holiday` = federal holiday on its calendar date only)
+- **Context:** v6's forward forecast for 2026-07-01..07 was 860,481 trips vs 667,435 actual (WAPE 0.4062, bias +28.9%), the worst forecast week so far (`reports/metrics.csv` run_id `forward_forecast_v6_2026-07`). July 4, 2026 is a Saturday; the federal day off is Friday July 3. `features/calendar.py` flags only the calendar date (its docstring says "no observed-day shifts"), so July 3 looks like a normal Friday to the model. Checked in the code: in the 15 months this project can hold (2025-07..2026-09) only **one** day changes under an observed-day rule (2026-07-03; 2025-07-04 is a Friday, the other fixed-date holidays fall on weekdays). The daily chart also shows over-forecasts on Jul 1–2, before the holiday, which a holiday flag alone cannot explain.
+- **Options considered:**
+  - (a) Observed-day rule only: also set `is_holiday = 1` on the Friday before a Saturday holiday and the Monday after a Sunday one — correct but changes one day in our data, so its effect on the July miss is small.
+  - (b) (a) plus a proximity feature `days_to_holiday` (signed days to the nearest holiday, capped at ±7, 0 on the day) so the model can learn the days around a holiday (pre-July-4 week, Christmas to New Year) — proposed.
+  - (c) Leave D-34 as is and document the July miss — no work, but the known gap stays in a stated feature.
+- **Decision:** pending owner approval.
+- **Factors:** fixes a known gap in a stated feature; (b) addresses the days around a holiday, where most of the July error sits; both are leak-free (the calendar is known in advance).
+- **Trade-offs accepted:** few examples to learn from — 9–12 months of history hold 9–11 holidays, each once; the proximity feature may add noise. Feature list grows from 15 to 16 columns, so the feature table and every model version after it change (older versions stay as history). Summer seasonality (July is lower than June) is not addressed; with only one July in history it cannot be learned from the data yet.
+- **Expected effect:** smaller over-forecast on the days around holidays. Not measurable on the next replay months: Aug 1–7 has no holiday and Sep 1–7 has Labor Day (a Monday, no observed shift). A fair test is a re-run of the July backtest with the new features vs the recorded LightGBM July WAPE 0.2335 (one extra retrain, ≈2 DBU, estimate).
+- **Actual measured effect:** not measured yet
+- **Evidence:** `src/nyc_taxi/features/calendar.py` (`us_federal_holidays`), dashboard Forecast weeks table (2026-12-03), `reports/metrics.csv` run_id `forward_forecast_v6_2026-07`
+- **Related:** D-34, D-36, D-46

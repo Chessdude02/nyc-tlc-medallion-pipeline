@@ -205,7 +205,7 @@ Starting point: `landing/yellow` holds 2026-01..03 (Phase 2); no pipeline tables
      (added by Auto Loader) + `_source_file` + `_ingested_at`. Fail rule `source_file_present`.
    - **yellow_trips_flagged** (private materialized view, not in Unity Catalog): `standardize` (snake_case, types,
      `TIMESTAMP_NTZ`, `source_month` from the file name, `request_source` null) then `flag_trips`
-     (`quarantine_reasons`, duplicates, `is_quarantined`). `expect_all` records pass/fail counts per rule.
+     (`quarantine_reasons`, duplicates, refund reversals (D-49), `is_quarantined`). `expect_all` records pass/fail counts per rule.
    - **silver.yellow_trips**: valid rows + `pickup_date`, `pickup_hour`, `trip_duration_min`; warn rules counted.
    - **silver.yellow_trips_quarantine**: rejected rows + `quarantine_reasons` + `primary_reason`.
    - **silver.taxi_zones**: 265 rows from `reference/taxi_zone_lookup.csv`.
@@ -288,7 +288,7 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | `main` | `src/jobs/landing_inventory.py` | Phase 2 inventory job | `--src-root`, `--catalog` | table `raw.landing_inventory`, JSON; error on failure |
 | `main` | `scripts/inspect_tlc_source.py` | Footer facts of source files via HTTP range requests | start, end month | `reports/tlc_source_footers.csv` |
 | `standardize` | `src/nyc_taxi/transforms/trips.py` | Raw → typed snake_case columns, NTZ timestamps, `source_month`, missing columns as typed nulls | bronze DataFrame | DataFrame |
-| `flag_trips` | `src/nyc_taxi/transforms/trips.py` | Adds `quarantine_reasons` (failed `QUARANTINE_RULES` + `duplicate`) and `is_quarantined` | standardized DataFrame | DataFrame |
+| `flag_trips` | `src/nyc_taxi/transforms/trips.py` | Adds `quarantine_reasons` (failed `QUARANTINE_RULES` + `refund_reversal` + `duplicate`) and `is_quarantined`; a negative-fare row is a reversal if a positive-fare row has the same pickup/dropoff times, zones and \|fare\| (D-49) | standardized DataFrame | DataFrame |
 | `valid_trips` | `src/nyc_taxi/transforms/trips.py` | Valid rows + `pickup_date`, `pickup_hour`, `trip_duration_min` | flagged | DataFrame |
 | `quarantined_trips` | `src/nyc_taxi/transforms/trips.py` | Rejected rows + `primary_reason` | flagged | DataFrame |
 | `clean_zones` | `src/nyc_taxi/transforms/trips.py` | Zone lookup CSV → `location_id, borough, zone, service_zone` | CSV DataFrame | DataFrame |
@@ -329,11 +329,11 @@ Generated: [`docs/callgraph.md`](callgraph.md). Main call chains today:
 | raw table | `nyc_taxi.raw.pipeline_run_report`: one row appended per `pipeline_report` run (`ok`, bronze/silver/quarantine rows, full JSON) | Phase 3 |
 | bronze | `bronze.yellow_trips_raw` — streaming table; key: none (raw rows); lineage `_source_file`, `_ingested_at`; fail rule `source_file_present`; Auto Loader checkpoint/schema managed by the pipeline | Phase 3 |
 | silver (private) | `yellow_trips_flagged` — materialized view, not published; `expect_all(QUARANTINE_RULES)` (warn, metrics only) | Phase 3 |
-| silver | `silver.yellow_trips` — valid trips; no natural key (TLC has no trip id), exact duplicates removed; warn rules `WARN_RULES` | Phase 3 |
+| silver | `silver.yellow_trips` — valid trips; no natural key (TLC has no trip id), exact duplicates and refund reversals removed; warn rules `WARN_RULES` (incl. `non_negative_amounts` since D-49: negative-amount trips without a positive twin are kept) | Phase 3 |
 | silver | `silver.yellow_trips_quarantine` — rejected rows, `quarantine_reasons`, `primary_reason` | Phase 3 |
 | silver | `silver.taxi_zones` — key `location_id`; fail rule `location_id_present` | Phase 3 |
 | gold | `gold.zone_hour_demand` — key (`pu_location_id`, `pickup_hour`); observed hours only (D-28); zones from the CSV (D-32) | Phase 3 |
-| gold | `gold.daily_borough_summary` — key (`pickup_date`, `borough`) | Phase 3 |
+| gold | `gold.daily_borough_summary` — key (`pickup_date`, `borough`); `avg_fare` (both gold tables) ignores negative fares, `total_amount_sum` does not (D-49) | Phase 3 |
 | gold | `gold.demand_predictions` — key (`forecast_origin`, `pickup_hour`, `pu_location_id`); written by `batch_score`, not the pipeline (D-44) | Phase 5 |
 | ml | `ml.replay_log` — one row per replayed month: `month, status (landing/completed), file_name, landed_at, completed_at` (D-41) | Phase 5 |
 
@@ -403,6 +403,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Warehouse name lookup fails at deploy | `bundle deploy`: no warehouse named "Serverless Starter Warehouse" | dashboard not deployed | `databricks warehouses list -p nyc-free`; put the real name in `databricks.yml` (`variables.warehouse_id.lookup`) |
 | Tables show "Invalid widget definition is imported" (**happened 2026-12-02**) | every table widget empty with that message | charts still render | table spec needs `invisibleColumns`, `itemsPerPage`, `paginationSize`, `withRowNumber` (as in the Databricks example); test `test_table_widgets_carry_the_example_keys` |
 | Dashboard widget empty or broken | widget shows an error / no data | dashboard still deploys | check the dataset query in `src/dashboards/sql`; rebuild with `scripts/build_dashboard.py`; tests check field names locally |
+| D-49 rule change not picked up | after the update, `pipeline_report` `quarantine_by_primary_reason` still shows `non_negative_amounts` and no `refund_reversal` | old split stays | run `databricks bundle run nyc_taxi_etl --full-refresh-all` (re-reads all landed files; larger compute), then the report |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
 | Timestamp shift | `pipeline_report`: quietest/busiest hour outside 02–06 / 14–21 | job fails | check `silver_pickup_ts_type`; fix `standardize` cast (D-26) |
 | Second pipeline started | Free Edition: one active pipeline per type | start refused | stop the other pipeline update first |
@@ -830,11 +831,19 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
 
 - **Step-1 cost (billing, queried 2026-12-03):** daily DBU totals 2026-12-01 5.64, 2026-12-02 6.28 (step-1 day; includes all other use that day, so an upper bound). No quota stop. Split of 2026-12-02: SQL warehouse 3.39, job 820602684737503 1.95 (name not confirmed), pipeline fca676af… 0.70, other 0.24 → step 1 job + pipeline ≈ 2.65 DBU; the warehouse is the largest cost.
 
-**Open items:** owner decision on D-49; redeploy check for the sort fix; July-week miss (holiday handling); explicit approval of D-47 and
-D-48; step 2 decision.
+- **2026-12-03: owner approved D-47, D-48 (steps 1 and 2) and D-49.** D-49 implemented: `refund_reversal` quarantine reason
+  (window over pickup/dropoff times, zones, |fare|), `non_negative_amounts` moved to warn, gold `avg_fare` ignores negative fares.
+  Local checks: ruff passed, 84 tests passed (new: `test_refund_reversal_needs_a_matching_positive_trip`,
+  `test_gold_fare_averages_skip_negative_fares`). Databricks effect: not measured yet. D-50 (holiday feature) proposed after the
+  July forward-week miss.
+
+**Open items:** D-49 pipeline update + report (rows returned, runtime); D-48 step 2; D-50 decision; redeploy check for the sort fix.
 
 **Next actions**
 - [x] Owner: deploy the dashboard and send screenshots (2026-12-03: tables render)
 - [ ] Owner: `git pull`, `databricks bundle deploy`, check the Forecast weeks table is sorted by week
 - [x] Owner: billing queries — readable on Free Edition; numbers recorded
-- [ ] Owner: approve or change D-47; approve D-48 step 1 (or not)
+- [x] Owner: approve D-47, D-48, D-49 (2026-12-03)
+- [ ] Owner: `git pull`, `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl`, `databricks bundle run pipeline_report` — send the report JSON (D-49 effect)
+- [ ] Owner: D-48 step 2 (only after the D-49 report is ok): land 2025-07..09, put 2026-08..09 in `replay/`, two `replay_retrain` runs on separate days
+- [ ] Owner: approve, change or reject D-50

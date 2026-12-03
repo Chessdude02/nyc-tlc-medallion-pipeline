@@ -1,9 +1,17 @@
-"""Gold aggregates (Phase 3, D-28). Inputs are silver trips and cleaned zones."""
+"""Gold aggregates (Phase 3, D-28). Inputs are silver trips and cleaned zones.
+
+Silver keeps some trips with a negative fare (D-49), so fare averages ignore negative fares.
+`total_amount_sum` is a plain sum and includes negative totals.
+"""
 
 from __future__ import annotations
 
-from pyspark.sql import DataFrame
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
+
+
+def _avg_fare() -> Column:
+    return F.round(F.avg(F.when(F.col("fare_amount") >= 0, F.col("fare_amount"))), 2).alias("avg_fare")
 
 
 def zone_hour_demand(trips: DataFrame, zones: DataFrame) -> DataFrame:
@@ -14,7 +22,7 @@ def zone_hour_demand(trips: DataFrame, zones: DataFrame) -> DataFrame:
     """
     agg = trips.groupBy("pu_location_id", "pickup_hour").agg(
         F.count(F.lit(1)).alias("trip_count"),
-        F.round(F.avg("fare_amount"), 2).alias("avg_fare"),
+        _avg_fare(),
         F.round(F.avg("trip_distance"), 3).alias("avg_distance_mi"),
         F.round(F.avg("trip_duration_min"), 2).alias("avg_duration_min"),
     )
@@ -40,7 +48,7 @@ def daily_borough_summary(trips: DataFrame, zones: DataFrame) -> DataFrame:
         .agg(
             F.count(F.lit(1)).alias("trip_count"),
             F.round(F.sum("total_amount"), 2).alias("total_amount_sum"),
-            F.round(F.avg("fare_amount"), 2).alias("avg_fare"),
+            _avg_fare(),
             F.round(F.avg("trip_distance"), 3).alias("avg_distance_mi"),
             F.round(F.avg("trip_duration_min"), 2).alias("avg_duration_min"),
         )

@@ -63,7 +63,7 @@ def test_each_quarantine_rule(spark):
         raw_row(fare=4.0, pickup=d(2025, 12, 31, 23, 50), dropoff=d(2026, 1, 1, 0, 5)),  # outside file month
         raw_row(fare=5.0, pu=264),  # unknown zone
         raw_row(fare=6.0, dist=250.0),  # too far
-        raw_row(fare=-7.0, total=-7.0),  # negative amounts
+        raw_row(fare=-7.0, total=-7.0),  # negative amounts, no positive twin: kept (warn, D-49)
         raw_row(fare=8.0, pickup=None),  # null pickup -> several rules fail, nulls count as failures
     ]
     got = reasons_by_fare(trips.flag_trips(trips.standardize(make_raw(spark, rows))))
@@ -73,7 +73,7 @@ def test_each_quarantine_rule(spark):
     assert got[4.0] == ["pickup_in_file_month"]
     assert got[5.0] == ["known_pickup_zone"]
     assert got[6.0] == ["distance_0_to_200_miles"]
-    assert got[-7.0] == ["non_negative_amounts"]
+    assert got[-7.0] == []
     assert "pickup_ts_present" in got[8.0] and "positive_duration" in got[8.0]
 
 
@@ -88,13 +88,34 @@ def test_duplicates_keep_first_ingested_copy(spark):
 
 def test_valid_plus_quarantine_equals_input(spark):
     rows = [raw_row(fare=float(i)) for i in range(5)]
-    rows += [raw_row(fare=-1.0, total=-1.0), raw_row(fare=9.0, pu=265)]
+    rows += [raw_row(fare=-1.0, total=-1.0), raw_row(fare=9.0, pu=265)]  # -1.0 reverses the 1.0 trip
     flagged = trips.flag_trips(trips.standardize(make_raw(spark, rows)))
     valid, quarantined = trips.valid_trips(flagged), trips.quarantined_trips(flagged)
     assert valid.count() + quarantined.count() == len(rows)
     assert valid.count() == 5
-    assert {r.primary_reason for r in quarantined.collect()} == {"non_negative_amounts", "known_pickup_zone"}
+    assert {r.primary_reason for r in quarantined.collect()} == {"refund_reversal", "known_pickup_zone"}
     assert "quarantine_reasons" not in valid.columns
+
+
+def test_refund_reversal_needs_a_matching_positive_trip(spark):
+    d = datetime
+    other_time = dict(pickup=d(2026, 1, 5, 9, 0), dropoff=d(2026, 1, 5, 9, 20))
+    rows = [
+        raw_row(fare=12.5, total=18.0),  # original trip
+        raw_row(fare=-12.5, total=-18.0),  # its reversal -> quarantined
+        raw_row(fare=-20.0, total=5.0, **other_time),  # negative fare, no twin -> kept as a trip
+        raw_row(fare=-9.0, total=-9.0, pu=162),  # same times, different zone -> not a twin -> kept
+        raw_row(fare=-12.5, total=-18.0, pickup=d(2026, 1, 5, 8, 11)),  # pickup differs -> kept
+    ]
+    flagged = trips.flag_trips(trips.standardize(make_raw(spark, rows)))
+    got = sorted((r.fare_amount, r.pu_location_id, tuple(r.quarantine_reasons)) for r in flagged.collect())
+    assert got == [
+        (-20.0, 161, ()),
+        (-12.5, 161, ()),
+        (-12.5, 161, ("refund_reversal",)),
+        (-9.0, 162, ()),
+        (12.5, 161, ()),
+    ]
 
 
 def test_valid_trips_derived_columns(spark):
@@ -113,6 +134,7 @@ def test_warn_rules_do_not_quarantine(spark):
 def test_rule_names_unique_and_separate():
     assert not set(trips.QUARANTINE_RULES) & set(trips.WARN_RULES)
     assert trips.DUPLICATE_REASON not in trips.QUARANTINE_RULES
+    assert trips.REFUND_REASON not in trips.QUARANTINE_RULES and trips.REFUND_REASON != trips.DUPLICATE_REASON
 
 
 def zones_df(spark):
@@ -145,3 +167,16 @@ def test_zone_hour_demand_and_daily_borough(spark):
     assert zh[(161, 8)].day_of_week == 2  # 2026-01-05 is a Monday
     daily = {r.borough: r for r in gold.daily_borough_summary(silver, zones_df(spark)).collect()}
     assert daily["Manhattan"].trip_count == 3 and daily["Queens"].trip_count == 1
+
+
+def test_gold_fare_averages_skip_negative_fares(spark):
+    d = datetime
+    rows = [
+        raw_row(fare=10.0, total=12.0, pickup=d(2026, 1, 5, 8, 5), dropoff=d(2026, 1, 5, 8, 15)),
+        raw_row(fare=-30.0, total=4.0, pickup=d(2026, 1, 5, 8, 20), dropoff=d(2026, 1, 5, 8, 40)),  # D-49
+    ]
+    silver = trips.valid_trips(trips.flag_trips(trips.standardize(make_raw(spark, rows))))
+    (zh,) = gold.zone_hour_demand(silver, zones_df(spark)).collect()
+    assert zh.trip_count == 2 and zh.avg_fare == 10.0
+    (daily,) = gold.daily_borough_summary(silver, zones_df(spark)).collect()
+    assert daily.trip_count == 2 and daily.avg_fare == 10.0 and daily.total_amount_sum == 16.0
