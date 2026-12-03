@@ -24,3 +24,4 @@ SELECT
   CASE WHEN last_forecast_hour <= landed.last_hour THEN round((predicted - actual) / actual, 4) END AS bias,
   CASE WHEN last_forecast_hour <= landed.last_hour THEN 'scored' ELSE 'waiting for actuals' END AS status
 FROM weeks CROSS JOIN landed
+ORDER BY forecast_week

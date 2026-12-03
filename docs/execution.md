@@ -825,10 +825,14 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   without a positive twin, concentrated 2025-10-23..11-15. Normal months: most negatives are reversals with a twin. Proposal D-49.
   TLC data dictionary (www.nyc.gov) refused the download (HTTP 403), so the meaning of payment type 0 is unverified.
 
-**Open items:** owner decision on D-49; step-1 cost once billing catches up; dashboard redeploy check; explicit approval of D-47 and
+- **Dashboard second deploy (2026-12-03, owner screenshots):** tables render; charts as intended. Forecast weeks table was unsorted (no `ORDER BY` in the table queries) — fixed in 3 SQL files + test `test_table_queries_come_back_sorted`; 82 tests pass.
+- **Forward forecast weeks, all scored (from the dashboard):** 2026-05-01..07 v5 WAPE 0.1671 (bias −3.9%); 2026-06-01..07 v6 0.1844 (bias −7.0%); **2026-07-01..07 v6 0.4062, bias +28.9%** (860,481 predicted vs 667,435 actual). The July week holds the July 4 weekend (Saturday; the federal holiday is observed Friday July 3). Two likely causes, not yet tested: (1) v6 trained on 2026-01..06 only and never saw a summer holiday week; (2) `features/calendar.py` flags 2026-07-04 but not the observed day 2026-07-03. 2026-08-01..07 (v8) waits for actuals.
+
+**Open items:** owner decision on D-49; step-1 cost once billing catches up; redeploy check for the sort fix; July-week miss (holiday handling); explicit approval of D-47 and
 D-48; step 2 decision.
 
 **Next actions**
-- [ ] Owner: `databricks warehouses list -p nyc-free` (check the warehouse name), `databricks bundle deploy`, open the dashboard — send a screenshot
+- [x] Owner: deploy the dashboard and send screenshots (2026-12-03: tables render)
+- [ ] Owner: `git pull`, `databricks bundle deploy`, check the Forecast weeks table is sorted by week
 - [x] Owner: billing queries — readable on Free Edition; numbers recorded
 - [ ] Owner: approve or change D-47; approve D-48 step 1 (or not)

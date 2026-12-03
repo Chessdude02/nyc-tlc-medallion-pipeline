@@ -101,6 +101,14 @@ def test_forecast_weeks_scores_only_landed_weeks(tables):
     assert july.status == "waiting for actuals" and july.wape is None
 
 
+def test_table_queries_come_back_sorted(tables):
+    """The forecast weeks table showed 07, 05, 06, 08 on Databricks (2026-12-03): no ORDER BY."""
+    weeks = [r.forecast_week for r in run(tables, "forecast_weeks")]
+    assert weeks == sorted(weeks)
+    for name in ("champion_history", "quality_by_month"):
+        assert (SQL_DIR / f"{name}.sql").read_text(encoding="utf-8").rstrip().endswith("ORDER BY month")
+
+
 def test_forecast_daily_excludes_hours_without_actuals(tables):
     days = {r.day: (r.predicted_trips, r.actual_trips) for r in run(tables, "forecast_vs_actual_daily")}
     assert days == {date(2026, 5, 1): (110, 120), date(2026, 5, 2): (5, 7)}

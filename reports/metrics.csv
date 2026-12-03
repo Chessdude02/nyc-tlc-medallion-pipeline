@@ -115,3 +115,4 @@ replay_2026-07,2026-12-02,6,bronze_rows,2025-10..2025-12+2026-01..07,39281788,,,
 replay_2026-07,2026-12-02,6,silver_rows,2025-10..2025-12+2026-01..07,39281788,37785212,,silver_rows,37785212,raw.pipeline_run_report 2026-12-02T06:21:12Z (owner SQL), after D-48 step 1
 replay_2026-07,2026-12-02,6,quarantine_rows,2025-10..2025-12+2026-01..07,39281788,1496576,,quarantine_pct,3.81,raw.pipeline_run_report 2026-12-02T06:21:12Z (owner SQL), after D-48 step 1
 dst_check_2025-11-02,2026-12-02,6,gold_hour_trips,2025-11-02 01:00,,,,trips,8270,gold.zone_hour_demand; same hour 2025-10-26 = 5580 (+48%); 02:00 = 2742 vs 4178
+forward_forecast_v6_2026-07,2026-12-03,6,forward_forecast,2026-07-01..07,667435,,,wape,0.4062,dashboard Forecast weeks table (gold.demand_predictions v6 vs gold.zone_hour_demand); predicted 860481 vs actual 667435; bias 0.2892

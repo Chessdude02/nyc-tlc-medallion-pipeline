@@ -13,3 +13,4 @@ SELECT
   round(max(CASE WHEN model = 'seasonal_naive' THEN wape END), 4) AS seasonal_naive_wape
 FROM latest
 GROUP BY split
+ORDER BY month
