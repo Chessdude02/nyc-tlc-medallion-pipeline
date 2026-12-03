@@ -837,13 +837,19 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   `test_gold_fare_averages_skip_negative_fares`). Databricks effect: not measured yet. D-50 (holiday feature) proposed after the
   July forward-week miss.
 
-**Open items:** D-49 pipeline update + report (rows returned, runtime); D-48 step 2; D-50 decision; redeploy check for the sort fix.
+- **D-49 on Databricks (2026-12-03, update 5783e7cb, 159.5 s, no new files):** report ok. Silver 38,423,741 (+638,529),
+  quarantine 858,047 (2.18%, was 3.81%). Primary reasons: positive_duration 516,607; refund_reversal 273,763; known_pickup_zone 66,073;
+  distance 1,086; > 24 h 342; outside month 176. Warn: non_negative_amounts 638,529 (= rows returned), nonzero_distance 1,173,133,
+  passenger_count_present 9,993,013. Gold trip sum = silver rows; every zone-hour has a borough; 304 days. Champion v8 was trained
+  before this change; step 2 retrains on the corrected data.
+
+**Open items:** D-48 step 2; D-50 decision; redeploy check for the sort fix.
 
 **Next actions**
 - [x] Owner: deploy the dashboard and send screenshots (2026-12-03: tables render)
 - [ ] Owner: `git pull`, `databricks bundle deploy`, check the Forecast weeks table is sorted by week
 - [x] Owner: billing queries — readable on Free Edition; numbers recorded
 - [x] Owner: approve D-47, D-48, D-49 (2026-12-03)
-- [ ] Owner: `git pull`, `databricks bundle deploy`, `databricks bundle run nyc_taxi_etl`, `databricks bundle run pipeline_report` — send the report JSON (D-49 effect)
+- [x] Owner: D-49 pipeline update + report (2026-12-03: ok, +638,529 silver rows)
 - [ ] Owner: D-48 step 2 (only after the D-49 report is ok): land 2025-07..09, put 2026-08..09 in `replay/`, two `replay_retrain` runs on separate days
 - [ ] Owner: approve, change or reject D-50
