@@ -851,7 +851,13 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   (2.37%); refund_reversal 505,849, positive_duration 769,070; first exact duplicates (8). 2026-09 is already in bronze (planned for a
   second day; not yet confirmed how). Retrain results: not captured yet.
 
-**Open items:** step 2 retrain results (2026-08, 2026-09) and `ml.replay_log`; step-2 cost; D-50 decision; redeploy check for the sort fix.
+- **Step 2 replays:** both months `completed` in `ml.replay_log` (two runs, 10 h apart). WAPE all zones —
+  2026-08: LightGBM 0.2124 / deployed v8 0.2229 / mean 0.2829 / naive 0.2333 → v9 champion (LightGBM promoted).
+  2026-09: LightGBM 0.2653 / deployed v9 0.2632 / mean **0.2250** / naive 0.2592 → v11 champion = refreshed historical mean (D-46 rule 3;
+  version mapping inferred). Run times 35 min (with the 2025-07..09 pipeline pass) and 21 min.
+
+**Open items:** confirm champion v11 is the historical mean; forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
+decision; redeploy check for the sort fix.
 
 **Next actions**
 - [x] Owner: deploy the dashboard and send screenshots (2026-12-03: tables render)
