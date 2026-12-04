@@ -860,6 +860,11 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
 - **Billing, UTC 2026-12-03:** 8.46 DBU (SQL warehouse 2.86, pipeline 2.67, job 820602684737503 2.19, job 766159197209305 0.53,
   other 0.21) — D-49 update, failed run, August run. Highest day so far, no quota stop. 2026-12-04 (September run) not billed yet.
 
+- **Dashboard after redeploy (2026-12-04):** tables sorted. Forward weeks (actuals now include D-49 trips, so May–July moved slightly):
+  May v5 0.1671 (−3.9%), Jun v6 0.1846 (−7.1%), Jul v6 0.4057 (+28.9%), **Aug v8 0.1917 (+0.5%)**, **Sep v9 0.2292 (−7.0%)**,
+  Oct v11 (historical mean) waiting, 873,277 predicted. Quarantine by month: 2025-07..09 3.2–3.5%, higher than 2026 (1.9–2.3%); not
+  investigated. Open: the daily forecast chart showed only May–July, not Aug/Sep (query looks correct; cause not known yet).
+
 **Open items:** forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
 decision; redeploy check for the sort fix.
 
