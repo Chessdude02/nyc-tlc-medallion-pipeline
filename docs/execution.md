@@ -856,6 +856,9 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   2026-09: LightGBM 0.2653 / deployed v9 0.2632 / mean **0.2250** / naive 0.2592 → v11 champion = refreshed historical mean (D-46 rule 3;
   version mapping inferred). Run times 35 min (with the 2025-07..09 pipeline pass) and 21 min.
 
+- **Billing, UTC 2026-12-03:** 8.46 DBU (SQL warehouse 2.86, pipeline 2.67, job 820602684737503 2.19, job 766159197209305 0.53,
+  other 0.21) — D-49 update, failed run, August run. Highest day so far, no quota stop. 2026-12-04 (September run) not billed yet.
+
 **Open items:** confirm champion v11 is the historical mean; forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
 decision; redeploy check for the sort fix.
 
