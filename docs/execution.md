@@ -863,7 +863,8 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
 - **Dashboard after redeploy (2026-12-04):** tables sorted. Forward weeks (actuals now include D-49 trips, so May–July moved slightly):
   May v5 0.1671 (−3.9%), Jun v6 0.1846 (−7.1%), Jul v6 0.4057 (+28.9%), **Aug v8 0.1917 (+0.5%)**, **Sep v9 0.2292 (−7.0%)**,
   Oct v11 (historical mean) waiting, 873,277 predicted. Quarantine by month: 2025-07..09 3.2–3.5%, higher than 2026 (1.9–2.3%); not
-  investigated. Open: the daily forecast chart showed only May–July, not Aug/Sep (query looks correct; cause not known yet).
+  investigated. Open: the daily forecast chart showed only May–July, not Aug/Sep. The chart's base query run in the SQL editor returns all
+  4 versions and 35 days (v5 May 1–7, v6 Jun 1–Jul 7, v8 Aug 1–7, v9 Sep 1–7), so the data is right; likely a stale widget result (not confirmed).
 
 **Open items:** forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
 decision; redeploy check for the sort fix.
