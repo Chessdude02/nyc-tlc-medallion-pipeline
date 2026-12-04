@@ -380,6 +380,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Download incomplete or corrupt | `size mismatch` or `PAR1 marker missing` error from `download_tlc.ps1` | the `.part` file is removed / script stops | run again (complete files are skipped) |
 | Month already in the other folder | `upload_to_volume.ps1`: "A month must be in only one folder" | nothing uploaded (checks run before any upload) | remove it with `databricks fs rm dbfs:/Volumes/nyc_taxi/raw/tlc/<folder>/yellow/<file> -p nyc-free` |
 | Upload interrupted | `upload failed` error | earlier files are uploaded; manifest not yet updated | run the same command again (uploaded months are skipped) |
+| Manifest in the Volume lacks older files (**happened 2026-12-03**, step 2) | `landing_inventory`: older months `size_match`/`sha256_match` false ("not in manifest") | job stops before the pipeline; the month already moved stays `landing` | run `download_tlc.ps1` for those months locally (existing files are skipped, manifest rows rebuilt), re-upload the manifest (`upload_to_volume.ps1 -Months <a landed month> -Target landing`), run `replay_retrain` again (resumes) |
 | Volume file differs from download | inventory JSON `problems`: size or SHA-256 differs; job fails | `raw.landing_inventory` still written with `size_match/sha256_match = false` | `upload_to_volume.ps1 … -Force` for that month, run inventory again |
 | Manifest or zone lookup missing in Volume | inventory `problems`; job fails | table still written | re-run the upload (manifest is always uploaded; zone needs `-IncludeReference`) |
 | Pipeline graph error (bad name, import error) | `--validate-only` or update fails at "initializing"/"setting up tables" | no data processed | read the error in the pipeline UI; fix code; validate again |
@@ -843,7 +844,14 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   passenger_count_present 9,993,013. Gold trip sum = silver rows; every zone-hour has a borough; 304 days. Champion v8 was trained
   before this change; step 2 retrains on the corrected data.
 
-**Open items:** D-48 step 2; D-50 decision; redeploy check for the sort fix.
+- **D-48 step 2 (2026-12-03/04):** first `replay_retrain` run failed at `landing_inventory` (3 automatic retries): the uploaded
+  manifest listed only the 5 new files, so every older month showed size/SHA-256 false. Fixed by re-running `download_tlc.ps1` for the
+  older months (existing files skipped, manifest rows rebuilt) and re-uploading the manifest; the next run resumed 2026-08 (D-41).
+  Pipeline report (update 319a9e5a, 202.8 s): ok; bronze 58,218,617 (15 months, exact), silver 56,841,028, quarantine 1,377,589
+  (2.37%); refund_reversal 505,849, positive_duration 769,070; first exact duplicates (8). 2026-09 is already in bronze (planned for a
+  second day; not yet confirmed how). Retrain results: not captured yet.
+
+**Open items:** step 2 retrain results (2026-08, 2026-09) and `ml.replay_log`; step-2 cost; D-50 decision; redeploy check for the sort fix.
 
 **Next actions**
 - [x] Owner: deploy the dashboard and send screenshots (2026-12-03: tables render)
