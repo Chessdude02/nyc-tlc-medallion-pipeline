@@ -400,6 +400,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Serverless auto-retry of a task | task output appears twice; may add an extra registry version | tasks are safe to repeat (D-41); extra versions stay as history | none needed |
 | Feature table older than the new month | `retrain_evaluate`: "feature table ends … before …" | job stops | check `pipeline_update` / `build_features` outputs |
 | Champion replaced by a worse model (**happened 2026-12-01**, June run) | `champion_deployed` WAPE below the new LightGBM's on the same month | old gate promoted anyway | fixed by D-46; correct the alias with `databricks registered-models set-alias … champion <version>` and re-score with `databricks bundle run replay_retrain --only batch_score` |
+| Wrong CLI command for aliases (**happened 2026-12-04**) | `unknown command "get-alias" for "databricks registered-models"` | nothing | use `databricks model-versions get-by-alias nyc_taxi.ml.zone_demand_lgbm champion -p nyc-free` (CLI reference checked 2026-12-04) |
 | No `champion` alias | `retrain_evaluate` or `batch_score` fails getting the alias | job stops | run `train_model` (Phase 4) once |
 | Warehouse name lookup fails at deploy | `bundle deploy`: no warehouse named "Serverless Starter Warehouse" | dashboard not deployed | `databricks warehouses list -p nyc-free`; put the real name in `databricks.yml` (`variables.warehouse_id.lookup`) |
 | Tables show "Invalid widget definition is imported" (**happened 2026-12-02**) | every table widget empty with that message | charts still render | table spec needs `invisibleColumns`, `itemsPerPage`, `paginationSize`, `withRowNumber` (as in the Databricks example); test `test_table_widgets_carry_the_example_keys` |
@@ -854,12 +855,12 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
 - **Step 2 replays:** both months `completed` in `ml.replay_log` (two runs, 10 h apart). WAPE all zones —
   2026-08: LightGBM 0.2124 / deployed v8 0.2229 / mean 0.2829 / naive 0.2333 → v9 champion (LightGBM promoted).
   2026-09: LightGBM 0.2653 / deployed v9 0.2632 / mean **0.2250** / naive 0.2592 → v11 champion = refreshed historical mean (D-46 rule 3;
-  version mapping inferred). Run times 35 min (with the 2025-07..09 pipeline pass) and 21 min.
+  confirmed 2026-12-04: alias champion → 11, forecast 2026-10-01..07 by v11 historical_mean). Run times 35 min (with the 2025-07..09 pipeline pass) and 21 min.
 
 - **Billing, UTC 2026-12-03:** 8.46 DBU (SQL warehouse 2.86, pipeline 2.67, job 820602684737503 2.19, job 766159197209305 0.53,
   other 0.21) — D-49 update, failed run, August run. Highest day so far, no quota stop. 2026-12-04 (September run) not billed yet.
 
-**Open items:** confirm champion v11 is the historical mean; forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
+**Open items:** forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
 decision; redeploy check for the sort fix.
 
 **Next actions**
