@@ -57,7 +57,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-48 | 2026-12-02 | Decided | Scale-up path: add older history in 3-month steps (9, then 12 months) and land 2026-07..09 as new replay months; owner approves each step | D-05, D-24, D-46 |
 | D-49 | 2026-12-02 | Decided | Quarantine only negative-fare rows that reverse a matching positive trip (`refund_reversal`); keep other negative-amount rows as trips (warn) and exclude negative fares from fare averages — replaces `non_negative_amounts` as a quarantine rule (D-27) | D-27, D-48 |
 | D-50 | 2026-12-03 | Proposed | Holiday feature: also flag the observed weekday off (Fri for a Saturday holiday, Mon for a Sunday one) and add a `days_to_holiday` style proximity feature — would replace the holiday definition in D-34 | D-34, D-36, D-46 |
-| D-51 | 2026-12-05 | Proposed | README claims: every number from a `reports/metrics.csv` row (derived sums named as such), a 'known limits' section, no resume-style claims in the README | D-05, D-47, D-48 |
+| D-51 | 2026-12-05 | Decided | README claims: every number from a `reports/metrics.csv` row (derived sums named as such), a 'known limits' section, no resume-style claims in the README | D-05, D-47, D-48 |
 
 ---
 
@@ -737,7 +737,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
   - (a) Observed-day rule only: also set `is_holiday = 1` on the Friday before a Saturday holiday and the Monday after a Sunday one — correct but changes one day in our data, so its effect on the July miss is small.
   - (b) (a) plus a proximity feature `days_to_holiday` (signed days to the nearest holiday, capped at ±7, 0 on the day) so the model can learn the days around a holiday (pre-July-4 week, Christmas to New Year) — proposed.
   - (c) Leave D-34 as is and document the July miss — no work, but the known gap stays in a stated feature.
-- **Decision:** pending owner approval.
+- **Decision:** pending owner approval. (2026-12-05) Owner kept this Proposed: not built in this project; listed as future work. The Labor Day week (over-corrected) suggests more holiday flags alone may not help; a same-week-last-year feature needs more history.
 - **Factors:** fixes a known gap in a stated feature; (b) addresses the days around a holiday, where most of the July error sits; both are leak-free (the calendar is known in advance).
 - **Trade-offs accepted:** few examples to learn from — 9–12 months of history hold 9–11 holidays, each once; the proximity feature may add noise. Feature list grows from 15 to 16 columns, so the feature table and every model version after it change (older versions stay as history). Summer seasonality (July is lower than June) is not addressed; with only one July in history it cannot be learned from the data yet.
 - **Expected effect:** smaller over-forecast on the days around holidays. Not measurable on the next replay months: Aug 1–7 has no holiday and Sep 1–7 has Labor Day (a Monday, no observed shift). A fair test is a re-run of the July backtest with the new features vs the recorded LightGBM July WAPE 0.2335 (one extra retrain, ≈2 DBU, estimate).
@@ -746,13 +746,13 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Related:** D-34, D-36, D-46
 
 ## D-51: What the README claims
-- **Date:** 2026-12-05 · **Status:** Proposed
+- **Date:** 2026-12-05 · **Status:** Decided (2026-12-05: owner approved D-51 in chat)
 - **Context:** Phase 7 writes the README for reviewers (ML/AI engineer and data scientist roles). The project rule is "no fake numbers"; several useful figures are sums of measured rows (cost per replay month, highest day) or come from the dashboard.
 - **Options considered:**
   - (a) Every number in the README has a row in `reports/metrics.csv`; numbers that are sums or rounding of rows say so; a "What does not work well" section lists the July 4 miss, the September loss, the unexplained June drop, quiet-zone error and unverified items — proposed.
   - (b) Results only, no limits section — reads better but hides the September loss and the June drop, which a reviewer would find in the dashboard anyway.
   - (c) No numbers, link to the docs only — safe but gives a reviewer nothing to check quickly.
-- **Decision:** pending owner approval.
+- **Decision:** (a). (2026-12-05) Owner approved.
 - **Factors:** the README is the first thing a reviewer reads; checkable numbers and stated limits make the project credible.
 - **Trade-offs accepted:** the README shows weaknesses up front; numbers will go stale if more months are replayed (update with each new run).
 - **Expected effect:** a script check finds no README number without a metrics row except the named sums and roundings.

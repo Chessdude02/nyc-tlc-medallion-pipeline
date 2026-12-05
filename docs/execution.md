@@ -916,9 +916,10 @@ flags alone may not help; a same-week-last-year feature is the other candidate);
 - README numbers checked by script against `reports/metrics.csv` (see D-51). Added the metric rows the README needed that were
   measured earlier but not yet in the CSV: June forward week (dashboard), May forward week after D-49, June drift (local analysis).
 
-**Open items:** D-50 and D-51 owner decisions; the June 2026 drop; 2025-07..09 quarantine 3.2–3.5%; job names for two billing ids.
+**Open items:** D-50 (future work); the June 2026 drop; 2025-07..09 quarantine 3.2–3.5%; job names for two billing ids.
 
 **Next actions**
-- [ ] Owner: read `README.md`; approve, change or reject D-51 and D-50
-- [ ] Owner: merge `phase-7-audit` into `main`
+- [x] Owner: D-51 approved; D-50 kept Proposed as future work (2026-12-05)
+- [x] Owner: merge `phase-7-audit` into `main` (PR #10)
+- [ ] Owner: merge `phase-7-close` into `main`
 - [ ] Optional: delete merged phase branches; move the repo out of OneDrive
