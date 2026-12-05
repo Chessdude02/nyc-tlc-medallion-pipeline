@@ -43,20 +43,24 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 | Check landed files: sizes, SHA-256, footer row counts → `raw.landing_inventory` | `databricks bundle run landing_inventory` |
 | Check the pipeline graph without processing data | `databricks bundle run nyc_taxi_etl --validate-only` |
 | Run one pipeline update (bronze → silver → gold) | `databricks bundle run nyc_taxi_etl` |
-| Rebuild every table from scratch (re-reads all files) | `databricks bundle run nyc_taxi_etl --full-refresh-all` |
+| Rebuild every table from scratch (re-reads all files) | `databricks bundle run nyc_taxi_etl --full-refresh-all` (unverified: flag checked against the CLI reference 2026-12-05, never run in this project) |
 | Count layers + run checks → `raw.pipeline_run_report` | `databricks bundle run pipeline_report` |
 | Build features, train, evaluate, register (Phase 4) | `databricks bundle run train_model` |
 | Replay one held-back month: land → pipeline → retrain → promote? → score (Phase 5) | `databricks bundle run replay_retrain` |
-| Re-score only (e.g. after changing the champion alias) | `databricks bundle run replay_retrain --only batch_score` |
-| Set a model alias by hand | `databricks registered-models set-alias nyc_taxi.ml.zone_demand_lgbm champion <version> -p nyc-free` |
+| Re-score only (e.g. after changing the champion alias) | `databricks bundle run replay_retrain --only batch_score` (flag checked against the CLI reference 2026-12-05) |
+| Set a model alias by hand | `databricks registered-models set-alias nyc_taxi.ml.zone_demand_lgbm champion <version> -p nyc-free` (unverified: usage checked against the CLI reference 2026-12-05, run not confirmed) |
+| Which version is `champion` | `databricks model-versions get-by-alias nyc_taxi.ml.zone_demand_lgbm champion -p nyc-free --output json` (run 2026-12-04) |
 | Monitoring dashboard (deployed with the bundle) | Workspace → Dashboards → "NYC taxi demand: model monitoring" |
+| Open the dashboard in a browser | `databricks bundle open nyc_taxi_monitoring` (checked against the CLI reference 2026-12-05) |
+| Deploy over dashboard edits made in the UI | `databricks bundle deploy --force` (overwrites UI edits; CLI reference) |
 
 `databricks bundle destroy` removes jobs but **cannot** remove the schemas or Volume (`prevent_destroy`, D-18), and the catalog is not managed by the bundle at all (D-23).
 
 ### CI
 
 `.github/workflows/ci.yml` runs on every push and pull request (Ubuntu, Python 3.12):
-`pip install -e ".[dev]"`, `ruff check .`, `pytest -q`, `python scripts/gen_callgraph.py --check`.
+Java 17 (for local PySpark tests), `pip install -e ".[dev]"`, `ruff check .`, `pytest -q`, `python scripts/gen_callgraph.py --check`,
+`python scripts/build_dashboard.py --check`.
 
 ## Folder layout
 
@@ -92,7 +96,7 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   │   │   ├── baselines.py      # seasonal naive, historical mean (D-36)
 │   │   │   ├── model.py          # LightGBM correction model: fit / predict (D-37)
 │   │   │   ├── workflow.py       # shared candidate choice + monthly backtest (D-42)
-│   │   │   └── gate.py           # promotion decision (D-43)
+│   │   │   └── gate.py           # promotion_decision (D-43), champion_decision (D-46)
 │   │   ├── registry/             # registered forecasters, same input/output (D-40)
 │   │   │   ├── forecasters.py    # log_lgbm, log_historical_mean, model_input
 │   │   │   ├── lgbm_forecaster.py           # MLflow model-from-code (self-contained)
@@ -119,7 +123,8 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   ├── inspect_tlc_source.py     # source file footers via HTTP range requests (D-24)
 │   ├── download_tlc.ps1          # download months + zone lookup, write manifest.csv (D-25)
 │   └── upload_to_volume.ps1      # upload to landing/ or replay/ with the CLI (D-17)
-├── tests/                        # test_config.py, test_landing.py, test_transforms.py (PySpark), test_pipeline_checks.py, test_pipeline_definitions.py (static checks of the pipeline file); conftest.py = local Spark
+├── tests/                        # 11 test files (config, landing, transforms, pipeline checks/definitions, calendar, features, training,
+│                                 #   registry, replay, dashboard SQL); conftest.py = local Spark
 ├── reports/
 │   ├── metrics.csv               # one row per real run
 │   └── tlc_source_footers.csv    # measured source rows/bytes/columns per month (D-24)
@@ -128,12 +133,13 @@ by passing `-OutDir` / `-LocalDir` (default is `data\tlc` in the repo, which is 
 │   ├── decisions.md, execution.md, callgraph.md (generated), phase0_setup.md
 ├── phase0/feasibility_bundle/    # frozen Phase 0 evidence, not deployed (D-20)
 ├── pyproject.toml                # package metadata, dev deps (pinned), ruff + pytest config
+├── .gitignore                    # data/, *.parquet, local Spark folders
 └── .github/workflows/ci.yml
 ```
 
 ## End-to-end flow
 
-Solid boxes exist; dashed boxes are planned.
+All boxes exist and have run on Databricks (checked 2026-12-05).
 
 ```mermaid
 flowchart LR
@@ -154,12 +160,11 @@ flowchart LR
     TR --> EV["ml.model_evaluation"]
     TR --> RG["UC model ml.zone_demand_lgbm<br/>aliases champion / challenger"]
     REPLAY["replay_retrain: land 1 month replay → landing<br/>ml.replay_log"] --> VOL
-    RE["retrain_evaluate: backtest new month, gate (D-43)"] --> RG
+    RE["retrain_evaluate: backtest new month, gate (D-43 + D-46)"] --> RG
     FE --> RE
     RG --> SC["batch_score → gold.demand_predictions"]
     SC --> DB["AI/BI dashboard: error by month, forecast vs actual, drift by tier, quarantine rate"]
     EV --> DB
-    classDef planned stroke-dasharray: 5 5
 ```
 
 ## Single-run walkthrough: Phase 1 smoke test
@@ -347,7 +352,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 ## ML flow
 
 - **Target:** trips per pickup zone per local hour (D-07). **Horizon:** 7 days (D-33).
-- **Feature table:** `nyc_taxi.ml.zone_hour_features`, key (`pu_location_id`, `pickup_hour`); `FEATURES` in `features/build.py` (17 columns);
+- **Feature table:** `nyc_taxi.ml.zone_hour_features`, key (`pu_location_id`, `pickup_hour`); `FEATURES` in `features/build.py` (15 columns; model input = `FEATURES` + `base_slot_mean`);
   `base_slot_mean` = leak-free long-run mean of the same zone × weekday × hour (D-34, D-37).
 - **Split (D-35)** for 2026-01..03: train 01-08..03-03, validation 03-04..03-17, test 03-18..03-31.
 - **Baselines (D-36):** seasonal naive (same hour last week), historical mean (zone × weekday × hour, fit period).
@@ -355,7 +360,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 - **Tracking:** MLflow experiment `/Users/<you>/nyc_taxi_demand`; parent run + one nested run per candidate.
 - **Registry:** Unity Catalog `nyc_taxi.ml.zone_demand_lgbm`; aliases `champion` / `challenger` (no stages, D-04).
   Versions are pyfunc models with the same input (`FEATURES` + `base_slot_mean`) and output (trips): LightGBM or historical mean (D-40).
-  First run: LightGBM → `challenger`, historical mean → `champion` unless LightGBM passes the D-38 gate. Promotion gate for retraining: D-09 (Phase 5).
+  First run: LightGBM → `challenger`, historical mean → `champion` unless LightGBM passes the D-38 gate. Promotion gate for retraining: D-43 + D-46.
   Load any version with `mlflow.pyfunc.load_model("models:/nyc_taxi.ml.zone_demand_lgbm@champion")` and pass `registry.forecasters.model_input(df)`.
 - **Monthly retraining (Phase 5):** backtest on the new month with both methods trained on the same history (D-42). LightGBM becomes
   champion only if ≥ 2% better overall and ≤ 1% worse in busy zones than the refreshed historical mean (D-43) **and** at least as good
@@ -418,7 +423,6 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | Setting | Default | Where set | Where read |
 |---|---|---|---|
 | bundle variable `catalog` | `nyc_taxi` | `databricks.yml` | `resources/uc.yml`, `resources/smoke_job.yml`; must match the name in `scripts/create_catalog.sql` (test checks) |
-| bundle variable `serverless_env_version` | `6` | `databricks.yml` | `resources/smoke_job.yml` |
 | bundle variable `warehouse_id` | lookup by name `Serverless Starter Warehouse` | `databricks.yml` | `resources/dashboard.yml` (D-47) |
 | `workspace.profile` | `nyc-free` | `databricks.yml` | Databricks CLI |
 | `targets.dev.presets.trigger_pause_status` | `PAUSED` | `databricks.yml` | applied by the CLI to all schedules/triggers at deploy (D-22) |
@@ -426,21 +430,24 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | `DEFAULT_CATALOG` | `nyc_taxi` | `src/nyc_taxi/config.py` | `Names`; test checks it equals the bundle variable |
 | `SCHEMA_RAW/BRONZE/SILVER/GOLD/ML` | `raw`, `bronze`, `silver`, `gold`, `ml` | `config.py` | `Names.schema`; test checks `uc.yml` matches |
 | `RAW_VOLUME` | `tlc` | `config.py` | `Names.volume_root`; test checks `uc.yml` matches |
-| `FOLDER_LANDING_YELLOW` | `landing/yellow` | `config.py` | `landing_inventory.py`; (planned, Phase 3) Auto Loader path; same path in `upload_to_volume.ps1` |
-| `FOLDER_REPLAY_YELLOW` | `replay/yellow` | `config.py` | `landing_inventory.py`; (planned, Phase 5) replay job; same path in `upload_to_volume.ps1` |
-| `FOLDER_REFERENCE` | `reference` | `config.py` | `landing_inventory.py`; (planned, Phase 3) zone lookup |
+| `FOLDER_LANDING_YELLOW` | `landing/yellow` | `config.py` | `landing_inventory.py`, `replay_land.py`, `pipeline_report.py`, pipeline Auto Loader path; same path in `upload_to_volume.ps1` |
+| `FOLDER_REPLAY_YELLOW` | `replay/yellow` | `config.py` | `landing_inventory.py`, `replay_land.py`; same path in `upload_to_volume.ps1` |
+| `FOLDER_REFERENCE` | `reference` | `config.py` | `landing_inventory.py`, pipeline (`taxi_zones`, `_zones_from_file`) |
 | `FOLDER_MANIFEST`, `MANIFEST_FILE` | `manifest`, `manifest.csv` | `config.py` | `landing_inventory.py`; written by `upload_to_volume.ps1` (path hard-coded there) |
 | `ZONE_LOOKUP_FILE` | `taxi_zone_lookup.csv` | `config.py` | `landing_inventory.py`, pipeline `taxi_zones`; same name in both PowerShell scripts |
 | `TABLE_*` (bronze/flagged/silver/quarantine/zones/gold/report) | see `config.py` | `config.py` | pipeline, `pipeline_report.py` |
 | `NTZ_TABLE_PROPERTIES` | `{"delta.feature.timestampNtz": "supported"}` | `config.py` | `table_properties` of every pipeline dataset (D-31) |
 | `PIPELINE_CONF_CATALOG` | `nyc_taxi.catalog` | `config.py` | pipeline reads it with `spark.conf.get`; value set in `resources/pipeline.yml` `configuration` |
-| `QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES` | 8 / 4 / 1 rules | `transforms/trips.py` | pipeline expectations, `flag_trips`, `pipeline_report` |
+| `QUARANTINE_RULES`, `WARN_RULES`, `BRONZE_FAIL_RULES` | 7 / 5 / 1 rules (D-27, D-49) | `transforms/trips.py` | pipeline expectations, `flag_trips`, `pipeline_report` |
+| `REFUND_REASON`, `REFUND_MATCH_COLUMNS`, `DUPLICATE_REASON` | `refund_reversal`; pickup/dropoff times + zones (+ \|fare\|); `duplicate` | `transforms/trips.py` | `flag_trips` (D-49, D-27) |
+| `LAG_HOURS`, `FEATURES`, `BASE` | 168/336/504/672; 15 columns; `base_slot_mean` | `features/build.py` | `add_features`, training, registry |
+| `QUIET_HOURS_LOCAL`, `BUSY_HOURS_LOCAL`, `MIN_BOROUGHS_PER_DAY` | 02–06, 14–21, 4 | `pipeline_checks.py` | `check_run` (D-30, D-32) |
 | pipeline `serverless`, `continuous`, `channel` | `true`, `false`, `CURRENT` | `resources/pipeline.yml` | Lakeflow |
 | pipeline `development` | `true` (preset `pipelines_development`, D-22) | `databricks.yml` | Lakeflow: no automatic retries (D-29) |
-| `HORIZON_HOURS` | `168` | `config.py` | `features/build.py` (rolling windows, min feature age) |
-| `LOCAL_TZ` | `America/New_York` | `config.py` | `build_features.py` (DST gap hours) |
+| `HORIZON_HOURS` | `168` | `config.py` | `features/build.py` (rolling windows, min feature age), `train_model.py`, `batch_score.py` |
+| `LOCAL_TZ` | `America/New_York` | `config.py` | `build_features.py`, `batch_score.py` (DST gap hours) |
 | `TABLE_FEATURES`, `TABLE_MODEL_EVALUATION`, `REGISTERED_MODEL`, `ALIAS_*`, `EXPERIMENT_NAME` | see `config.py` | `config.py` | Phase 4 jobs |
-| `CANDIDATES`, `BASE_PARAMS`, `MAX_ROUNDS`, `EARLY_STOP` | 4 candidates; lr 0.05; 2000; 50 | `training/model.py` | `train_model.py` |
+| `CANDIDATES`, `BASE_PARAMS`, `MAX_ROUNDS`, `EARLY_STOP` | 4 candidates; lr 0.05; 2000; 50 | `training/model.py` | `training/workflow.py` (used by `train_model.py` and `retrain_evaluate.py`) |
 | `BUSY_SHARE`, `MID_SHARE` | 0.20, 0.30 | `training/metrics.py` | `volume_buckets` |
 | `time_split` warm-up / val / test days | 7 / 14 / 14 | `training/splits.py` | `train_model.py` |
 | task dependency | `lightgbm==4.6.0` | `resources/training_job.yml`, `resources/replay_job.yml` | serverless env `ml` (D-39) |
@@ -452,8 +459,8 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | `TABLE_LANDING_INVENTORY` | `landing_inventory` (schema `raw`) | `config.py` | `landing_inventory.py` |
 | `download_tlc.ps1 -OutDir` | `<repo>\data\tlc` | script param | download target; use a folder outside OneDrive |
 | `upload_to_volume.ps1 -Catalog`, `-DbProfile`, `-LocalDir` | `nyc_taxi`, `nyc-free`, `<repo>\data\tlc` | script params | must match `DEFAULT_CATALOG` and the CLI profile |
-| job parameter `--src-root` | `${workspace.file_path}/src` | `resources/smoke_job.yml`, `resources/landing_inventory_job.yml` | job entry points |
-| bundle variable `serverless_env_version` | `6` | `databricks.yml` | also `resources/landing_inventory_job.yml` |
+| job parameter `--src-root` | `${workspace.file_path}/src` | every job resource file | every entry point in `src/jobs/` |
+| bundle variable `serverless_env_version` | `6` | `databricks.yml` | every job resource file (environment version) |
 
 ## How to add things
 
@@ -889,3 +896,29 @@ flags alone may not help; a same-week-last-year feature is the other candidate);
 - [x] Owner: D-48 step 2 (2026-12-03/04): 15 months landed, 2026-08 and 2026-09 replayed
 - [ ] Owner: D-50 — decide in Phase 7 (stays Proposed)
 - [ ] Owner: merge `phase-6-monitoring` into `main`, then say "go" for Phase 7
+
+### Phase 7: audit and README (2026-12-05)
+
+**Built:** README (architecture diagram, results, known limits, how to run); audit of both log files; decision D-51 (proposed).
+
+**Audit results:**
+- `docs/decisions.md`: 51 entries, D-01..D-51 with no gaps; every entry has a status; the summary table matches every entry's
+  status; no ID that ever existed in the file's 46 earlier versions is missing (script over `git log`). 8 entries (D-36, D-38, D-39,
+  D-41..D-45) had no "Factors" line; a dated audit note was added instead of writing reasons after the fact.
+- `docs/execution.md` checked against the code by script and by hand: every file path exists; all 32 functions in "Key functions"
+  exist in the files named; every `databricks bundle run/open` key is a bundle resource; every table name is in `config.py`.
+  Fixed: feature count (15, not 17); rule counts (7 / 5 / 1 after D-49); "planned" notes left from Phases 1–3; where settings are
+  read; CI steps (Java 17, dashboard check); folder layout (tests, `.gitignore`, `gate.py`); flow diagram (no planned boxes left; gate
+  D-43 + D-46). Added: `get-by-alias`, `bundle open`, `bundle deploy --force`.
+- Marked `(unverified)`: `--full-refresh-all` (never run here) and `registered-models set-alias` (usage checked against the CLI
+  reference, run not confirmed). `--only batch_score` and `--validate-only` were checked against the CLI reference.
+- Call graph regenerated: up to date (no code changed in Phase 7). Local checks: ruff passed, 84 tests passed.
+- README numbers checked by script against `reports/metrics.csv` (see D-51). Added the metric rows the README needed that were
+  measured earlier but not yet in the CSV: June forward week (dashboard), May forward week after D-49, June drift (local analysis).
+
+**Open items:** D-50 and D-51 owner decisions; the June 2026 drop; 2025-07..09 quarantine 3.2–3.5%; job names for two billing ids.
+
+**Next actions**
+- [ ] Owner: read `README.md`; approve, change or reject D-51 and D-50
+- [ ] Owner: merge `phase-7-audit` into `main`
+- [ ] Optional: delete merged phase branches; move the repo out of OneDrive
