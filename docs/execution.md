@@ -404,6 +404,7 @@ Timestamps: New York local wall-clock time as `TIMESTAMP_NTZ` (D-26). On 2026-03
 | No `champion` alias | `retrain_evaluate` or `batch_score` fails getting the alias | job stops | run `train_model` (Phase 4) once |
 | Warehouse name lookup fails at deploy | `bundle deploy`: no warehouse named "Serverless Starter Warehouse" | dashboard not deployed | `databricks warehouses list -p nyc-free`; put the real name in `databricks.yml` (`variables.warehouse_id.lookup`) |
 | Tables show "Invalid widget definition is imported" (**happened 2026-12-02**) | every table widget empty with that message | charts still render | table spec needs `invisibleColumns`, `itemsPerPage`, `paginationSize`, `withRowNumber` (as in the Databricks example); test `test_table_widgets_carry_the_example_keys` |
+| Dashboard widget shows old data (**happened 2026-12-04**, daily forecast chart) | a chart misses recent weeks while tables on the same data show them | nothing wrong in the tables | run the widget's query in the SQL editor to check the data, then refresh the widget (⋮ → Refresh) or reload the page |
 | Dashboard widget empty or broken | widget shows an error / no data | dashboard still deploys | check the dataset query in `src/dashboards/sql`; rebuild with `scripts/build_dashboard.py`; tests check field names locally |
 | D-49 rule change not picked up | after the update, `pipeline_report` `quarantine_by_primary_reason` still shows `non_negative_amounts` and no `refund_reversal` | old split stays | run `databricks bundle run nyc_taxi_etl --full-refresh-all` (re-reads all landed files; larger compute), then the report |
 | Accounting or landed-count mismatch | `pipeline_report` JSON `problems`; job fails | report row still appended with `ok = false` | compare `bronze_by_month` with `landed_by_month`; `--full-refresh-all` if bronze double-read a file |
@@ -864,7 +865,7 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   May v5 0.1671 (−3.9%), Jun v6 0.1846 (−7.1%), Jul v6 0.4057 (+28.9%), **Aug v8 0.1917 (+0.5%)**, **Sep v9 0.2292 (−7.0%)**,
   Oct v11 (historical mean) waiting, 873,277 predicted. Quarantine by month: 2025-07..09 3.2–3.5%, higher than 2026 (1.9–2.3%); not
   investigated. Open: the daily forecast chart showed only May–July, not Aug/Sep. The chart's base query run in the SQL editor returns all
-  4 versions and 35 days (v5 May 1–7, v6 Jun 1–Jul 7, v8 Aug 1–7, v9 Sep 1–7), so the data is right; likely a stale widget result (not confirmed).
+  4 versions and 35 days (v5 May 1–7, v6 Jun 1–Jul 7, v8 Aug 1–7, v9 Sep 1–7), so the data is right. (2026-12-05) After a widget refresh the chart shows all 5 weeks: confirmed stale widget result.
 
 **Open items:** forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
 decision; redeploy check for the sort fix.
