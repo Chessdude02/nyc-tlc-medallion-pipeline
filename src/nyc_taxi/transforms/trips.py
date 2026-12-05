@@ -40,6 +40,7 @@ COLUMN_MAP: list[tuple[str, str, str]] = [
 BUSINESS_COLUMNS = [silver for _, silver, _ in COLUMN_MAP]
 
 # Rows failing any of these go to quarantine, with the rule names as reasons (D-27).
+# `non_negative_amounts` moved to WARN_RULES (D-49): only reversals are quarantined, see REFUND_REASON.
 QUARANTINE_RULES: dict[str, str] = {
     "pickup_ts_present": "pickup_ts IS NOT NULL",
     "dropoff_ts_present": "dropoff_ts IS NOT NULL",
@@ -48,9 +49,14 @@ QUARANTINE_RULES: dict[str, str] = {
     "pickup_in_file_month": "date_format(pickup_ts, 'yyyy-MM') = source_month",
     "known_pickup_zone": "pu_location_id BETWEEN 1 AND 263",
     "distance_0_to_200_miles": "trip_distance BETWEEN 0 AND 200",
-    "non_negative_amounts": "fare_amount >= 0 AND total_amount >= 0",
 }
 DUPLICATE_REASON = "duplicate"
+
+# A negative-fare row that cancels a positive trip with the same pickup/dropoff times, zones and |fare|
+# (D-49).
+# Counting both would double-count one trip, so the negative row is quarantined. The positive original stays.
+REFUND_REASON = "refund_reversal"
+REFUND_MATCH_COLUMNS = ["pickup_ts", "dropoff_ts", "pu_location_id", "do_location_id"]
 
 # Kept in silver but counted (expectation "warn"): too common or too harmless to drop (D-27).
 WARN_RULES: dict[str, str] = {
@@ -58,6 +64,9 @@ WARN_RULES: dict[str, str] = {
     "known_vendor": "vendor_id IN (1, 2, 6, 7)",
     "known_rate_code": "ratecode_id BETWEEN 1 AND 6 OR ratecode_id = 99",
     "nonzero_distance": "trip_distance > 0",
+    # Before D-49 this was a quarantine rule. Negative amounts without a positive twin are kept as trips:
+    # demand counts must not depend on how a fare was recorded (2025-10/11, vendor 2, payment type 0).
+    "non_negative_amounts": "fare_amount >= 0 AND total_amount >= 0",
 }
 
 # Ingest must never lose file lineage: a null here fails the pipeline update (D-27).
@@ -96,15 +105,27 @@ def flag_trips(trips: DataFrame) -> DataFrame:
     """Add `quarantine_reasons` (array<string>, empty = valid) and `is_quarantined`.
 
     Exact duplicates over all business columns keep the first copy (earliest ingest, then file name);
-    later copies get the reason "duplicate".
+    later copies get the reason "duplicate". A negative-fare row with a positive twin gets
+    "refund_reversal" (D-49).
     """
     order = Window.partitionBy(*BUSINESS_COLUMNS).orderBy("_ingested_at", "_source_file")
+    twins = Window.partitionBy(*REFUND_MATCH_COLUMNS, F.abs("fare_amount"))
     reasons = _failed_rules(QUARANTINE_RULES)
-    flagged = trips.withColumn("_copy_no", F.row_number().over(order)).withColumn(
-        "quarantine_reasons",
-        F.when(F.col("_copy_no") > 1, F.array_append(reasons, F.lit(DUPLICATE_REASON))).otherwise(reasons),
+    is_reversal = (F.col("fare_amount") < 0) & F.coalesce(F.col("_twin_max_fare") > 0, F.lit(False))
+    flagged = (
+        trips.withColumn("_copy_no", F.row_number().over(order))
+        .withColumn("_twin_max_fare", F.max("fare_amount").over(twins))
+        .withColumn("quarantine_reasons", reasons)
+        .withColumn("quarantine_reasons", _append_if(is_reversal, REFUND_REASON))
+        .withColumn("quarantine_reasons", _append_if(F.col("_copy_no") > 1, DUPLICATE_REASON))
     )
-    return flagged.drop("_copy_no").withColumn("is_quarantined", F.size("quarantine_reasons") > 0)
+    flagged = flagged.drop("_copy_no", "_twin_max_fare")
+    return flagged.withColumn("is_quarantined", F.size("quarantine_reasons") > 0)
+
+
+def _append_if(condition: Column, reason: str) -> Column:
+    current = F.col("quarantine_reasons")
+    return F.when(condition, F.array_append(current, F.lit(reason))).otherwise(current)
 
 
 def valid_trips(flagged: DataFrame) -> DataFrame:

@@ -13,3 +13,7 @@ dist/
 # Local data downloads (Phase 2). Never commit TLC files.
 data/
 *.parquet
+# local Spark test output
+spark-warehouse/
+metastore_db/
+derby.log
