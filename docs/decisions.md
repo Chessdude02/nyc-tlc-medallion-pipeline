@@ -57,6 +57,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 | D-48 | 2026-12-02 | Decided | Scale-up path: add older history in 3-month steps (9, then 12 months) and land 2026-07..09 as new replay months; owner approves each step | D-05, D-24, D-46 |
 | D-49 | 2026-12-02 | Decided | Quarantine only negative-fare rows that reverse a matching positive trip (`refund_reversal`); keep other negative-amount rows as trips (warn) and exclude negative fares from fare averages — replaces `non_negative_amounts` as a quarantine rule (D-27) | D-27, D-48 |
 | D-50 | 2026-12-03 | Proposed | Holiday feature: also flag the observed weekday off (Fri for a Saturday holiday, Mon for a Sunday one) and add a `days_to_holiday` style proximity feature — would replace the holiday definition in D-34 | D-34, D-36, D-46 |
+| D-51 | 2026-12-05 | Proposed | README claims: every number from a `reports/metrics.csv` row (derived sums named as such), a 'known limits' section, no resume-style claims in the README | D-05, D-47, D-48 |
 
 ---
 
@@ -541,6 +542,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** Master prompt: MAE, RMSE, WAPE overall and by zone volume bucket; baselines seasonal naive and historical mean per zone-hour.
 - **Options considered:** (a) WAPE as the main metric (robust to the many zero hours; MAPE is undefined at 0); buckets by mean hourly demand in **train only**: busy = top 20% of zones, mid = next 30%, quiet = rest; baselines: seasonal naive = same hour last week; historical mean = mean per zone × weekday × hour over the fit period — chosen. (b) Buckets by fixed trip thresholds — would not adapt when data grows. (c) MAPE — divide-by-zero on quiet hours.
 - **Decision:** (a). Local 2026-01..03: 52 busy, 78 mid, 130 quiet zones; busy zones hold 90% of test trips.
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** WAPE is dominated by busy zones; that is why buckets are reported too.
 - **Expected effect:** Every run writes model and baseline metrics per bucket to `nyc_taxi.ml.model_evaluation` and MLflow.
 - **Actual measured effect:** (filled 2026-11-30, Databricks) Test WAPE all/busy/mid/quiet — historical mean 0.1932/0.1599/0.4188/0.8173; seasonal naive 0.2386/0.1975/0.5208/0.9871.
@@ -570,6 +572,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** Master prompt: the model must beat both baselines "or I want to know"; registry uses aliases.
 - **Options considered:** (a) Register every trained version; set alias `champion` only if test WAPE beats both baselines overall **and** in the busy bucket — chosen. (b) Always set champion — would ship a model that loses to a lookup table. (c) Gate on overall WAPE only — would ignore busy zones, which hold 90% of trips.
 - **Decision:** (a). With the local results in D-37, this gate would **fail**: the model would be registered without the champion alias. How to proceed is an open question for the owner (Phase 4 log).
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** Phase 5 needs a champion; if the gate fails, a decision is needed first.
 - **Expected effect:** Alias set only on a real win.
 - **Actual measured effect:** (filled 2026-11-30, Databricks) Gate failed: beats_naive_all true, beats_mean_all false, beats_naive_busy true, beats_mean_busy false.
@@ -581,6 +584,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** D-16 chose the serverless ML base environment. Docs (2026-11-30): choosing a managed base environment for job tasks is Beta and done in the UI; the bundle job environment spec has only `environment_version` and `dependencies`. Phase 0 measured that PyPI is reachable from the workspace.
 - **Options considered:** (a) Standard environment version 6 + `dependencies: [lightgbm==4.6.0]` in the bundle — chosen; all in code. (b) ML environment via the UI — not reproducible from the repo. (c) scikit-learn `HistGradientBoostingRegressor` — no install, but D-37 results were obtained with LightGBM.
 - **Decision:** (a). mlflow-skinny 3.12.0 (in environment 6) logged and reloaded a LightGBM model locally (build container test).
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** Install time on each run (not measured); depends on PyPI staying reachable.
 - **Expected effect:** `import lightgbm` works in the `train_model` task.
 - **Actual measured effect:** (filled 2026-11-30, Databricks) `lightgbm==4.6.0` installed from PyPI in the `ml` environment and trained successfully.
@@ -607,6 +611,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** D-17 holds 2026-04..06 in `replay/yellow`; each run must land exactly one month. Docs (2026-11-30): serverless jobs retry failed tasks automatically by default ("auto-optimization"); turning it off is shown only in the UI, and no bundle setting for it is documented. Phase 4 saw this: one failed run left two registry versions. A naive "move the next file" task could land two months if retried.
 - **Options considered:** (a) A small Delta table `nyc_taxi.ml.replay_log` (month, status, file, timestamps). The land task: if a month is in status `landing` → resume it (land nothing new); else land the earliest month in `replay/`. It writes the log row **before** moving the file; the move copies to a temp name, checks size, renames, then deletes the source, and finishes a half-done move on retry. The last task sets `completed` — chosen. (b) Rely on job task values to pass the month — `dbutils.jobs.taskValues` internals are listed as unsupported on serverless environment 6, and state would not survive a re-run. (c) Disable retries — only possible in the UI, not in code.
 - **Decision:** (a). Every downstream task reads state from tables, not from the previous task. `landing_inventory` runs again after landing, so the pipeline report's "bronze rows = landed rows" check includes the new month.
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** One more table. If the land task is retried after the log insert but before the move, it resumes correctly; a crash between `completed` and the job end is harmless.
 - **Expected effect:** 3 runs land 2026-04, -05, -06 once each; a 4th run stops with "Nothing left in replay/".
 - **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) Run 1 landed 2026-04 once; replay_log: landed 05:31:44Z, completed 05:37:00Z (≈5.3 min land→complete). (added 2026-12-01, run 2) Run 2 landed 2026-05 once (landed 05:10:14Z, completed 05:18:30Z, ≈8.3 min). (added 2026-12-02, run 3) Run 3 landed 2026-06 once (05:23:29Z → 05:30:10Z, ≈6.7 min). All 3 held-back months replayed exactly once; replay/ is now empty.
@@ -618,6 +623,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** If the champion stays frozen while the challenger retrains on newer data, every comparison favours the challenger.
 - **Options considered:** (a) Each run trains **both** methods on all months before the new month (LightGBM: candidate choice on the last 14 days of history, refit on all history; historical mean: refit on the same history), forecasts the whole new month, and also scores the deployed champion as-is for information. The method that wins under D-43 is then refit on all months including the new one and registered for scoring — chosen. (b) Frozen champion vs fresh challenger — biased toward the challenger. (c) Compare on validation days only — 14 days, noisier than a full month.
 - **Decision:** (a). Evaluation rows go to `ml.model_evaluation` with `split = eval_<month>` for `lightgbm`, `historical_mean`, `seasonal_naive`, `champion_deployed`.
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** Two fits per run (cost measured per run). The registered model is trained on one more month than the one evaluated.
 - **Expected effect:** Local simulation of 2026-04 (build container, not Databricks): LightGBM (huber, 31 leaves, 201 rounds) WAPE all 0.1849 / busy 0.1557 / mid 0.3987 / quiet 0.8420; historical mean 0.1929 / 0.1614 / 0.4282 / 0.8766; seasonal naive 0.2133 / 0.1773 / 0.4857 / 0.9851.
 - **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) On 2026-04 the frozen champion (historical mean v4) scored WAPE 0.1988; the same method refit on the same history as LightGBM scored 0.1929 — a frozen champion would have made the comparison 3.0% easier for the challenger. (added 2026-12-01, run 2) 2026-05: deployed champion v5 (LightGBM, trained through 2026-04-30) WAPE 0.2011 vs the run-2 backtest LightGBM trained on the same months 0.1950 — a 3.1% gap from candidate choice / rounds alone. (added 2026-12-02, run 3) 2026-06: deployed champion v6 (LightGBM, trained through 2026-05-31, i.e. the same history) WAPE 0.2028 vs the run-3 backtest LightGBM 0.2117: same data, 4.4% apart. Since run 1, the deployed champion is always trained on exactly the months before the evaluated month, so it is a fair comparator — see D-46.
@@ -629,6 +635,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** D-09 left X and Y "to be set from observed run-to-run noise". Observed: the same Phase 4 setup gave test WAPE 0.1949 locally and 0.1977 on Databricks (1.4% relative). The reference is the historical mean refit on the same history (D-42), so the gate measures the model, not data freshness. X and Y were set in code before the April simulation was run.
 - **Options considered:** (a) Promote LightGBM to `champion` only if overall WAPE gain ≥ 2% relative (above the 1.4% noise) **and** busy-bucket WAPE is at most 1% relative worse; otherwise register the refreshed historical mean as `champion` and LightGBM as `challenger` — chosen. (b) Any improvement — noise alone could flip the champion. (c) 5% gain — would likely never promote at this data size.
 - **Decision:** (a). `config.MIN_WAPE_GAIN = 0.02`, `config.MAX_BUSY_REGRESSION = 0.01`. The historical mean is the reference every month, so a LightGBM champion that stops beating it is replaced.
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** Thresholds come from one noise observation; revisit after the 3 replay runs (new entry if changed).
 - **Expected effect:** Local April simulation: gain 4.1%, busy −3.5% → promote. Not yet on Databricks.
 - **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) 2026-04: LightGBM 0.1850 vs refreshed historical mean 0.1929 → gain 4.1%; busy 0.1557 vs 0.1614 → −3.5% (computed from 4-dp values). Gate passes → LightGBM promoted (alias not yet confirmed from the registry). (added 2026-12-01, run 2) Run 1 promotion confirmed: `gold.demand_predictions` for 2026-05-01..07 came from version 5 (`lightgbm_correction`). 2026-05: LightGBM 0.1950 vs refreshed historical mean 0.2075 → gain 6.0%; busy 0.1681 vs 0.1779 → −5.5% → promoted again (version 6 scored 2026-06-01..07). **Noise finding:** two LightGBM models trained on the same months differed by 3.1% (D-42), above the 1.4% used to set the 2% threshold; both promotions so far were ≥ 4.1%, so no wrong decision yet. Threshold to be revisited after run 3. (added 2026-12-02, run 3) 2026-06: LightGBM 0.2117 vs refreshed historical mean 0.2181 → gain 2.9% (≥ 2%); busy 0.1727 vs 0.1762 → −2.0% → **promoted**, although the deployed champion it replaced scored better on the same month (0.2028). The gate as written can promote a worse model; proposal D-46.
@@ -640,6 +647,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** Master prompt: batch-score the next period with the champion into `gold.demand_predictions`; no serving endpoints on Free Edition for this (D-01).
 - **Options considered:** (a) Forecast the 168 hours after the last landed day (the 7-day horizon, D-33) for every zone, by adding future rows with `trip_count` NULL to the grid so window features use only real history; load `models:/nyc_taxi.ml.zone_demand_lgbm@champion` as pyfunc; write `forecast_origin, pickup_hour, pu_location_id, predicted_trips, model_version, model_type, scored_at`; delete rows with the same `forecast_origin` first (safe retry); then mark the month `completed` — chosen. (b) Score the whole next month — would need features newer than 7 days (leakage). (c) Serving endpoint — not needed for batch, limited on Free Edition.
 - **Decision:** (a). Each forecast week is the first week of the next replay month, so the next run brings its actuals (monitoring, Phase 6).
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** The table is written by a job, not the pipeline; a pipeline full refresh does not touch it.
 - **Expected effect:** 260 zones × 168 h = 43,680 rows per run (local check: 43,680 rows, no missing base or lag).
 - **Actual measured effect:** not measured yet (added 2026-12-01, run 2) Run 1: 43,680 rows, 2026-05-01 00:00–05-07 23:00, model v5, Σ predicted 857,997 trips. Run 2: 43,680 rows, 2026-06-01–06-07, model v6, Σ 869,918. (added 2026-12-02, run 3) Forward check: v5's forecast for 2026-05-01..07 (made before May was landed) vs actuals: WAPE 0.1671; predicted 857,997 vs actual 892,351 trips (−3.9%).
@@ -651,6 +659,7 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Context:** Master prompt: land → pipeline → retrain → evaluate/promote → score, schedule paused by default. Free Edition: max 5 concurrent tasks, one pipeline.
 - **Options considered:** (a) One job `replay_retrain` with 7 tasks in a strict chain: `land_next_month` → `landing_inventory` → `pipeline_update` (pipeline task, `max_retries: 1`, 60 s apart, for the 2026-06 schema change, D-29) → `pipeline_report` (stops the job if checks fail) → `build_features` → `retrain_evaluate` → `batch_score`; quartz schedule 06:00 on the 1st (America/New_York), `pause_status: PAUSED`; `max_concurrent_runs: 1` — chosen. (b) Separate jobs per step — more to trigger by hand; no single run to show. (c) Unpaused schedule — would spend quota without asking.
 - **Decision:** (a). Demo runs: `databricks bundle run replay_retrain`, one month per run, owner decides each run.
+- **Factors:** (added 2026-12-05, Phase 7 audit) not written as a separate line when this was decided; the reasons are in Context and Options considered.
 - **Trade-offs accepted:** A failed task stops the chain; re-running is safe (D-41). `max_retries` on the pipeline task is a Jobs API field not listed in the bundle docs page I read; `bundle validate` will reject it if unsupported.
 - **Expected effect:** Each run takes the next month from replay to scored forecasts.
 - **Actual measured effect:** (filled 2026-11-30, Databricks, run 1) Run 1 completed all 7 tasks (validate accepted `max_retries` on the pipeline task). (added 2026-12-01, run 2) Run 2 completed all 7 tasks. (added 2026-12-02, run 3) Run 3 completed all 7 tasks with the schema change in the input.
@@ -735,3 +744,18 @@ Old entries are never deleted; a changed decision gets a new entry and the old o
 - **Actual measured effect:** not measured yet
 - **Evidence:** `src/nyc_taxi/features/calendar.py` (`us_federal_holidays`), dashboard Forecast weeks table (2026-12-03), `reports/metrics.csv` run_id `forward_forecast_v6_2026-07`
 - **Related:** D-34, D-36, D-46
+
+## D-51: What the README claims
+- **Date:** 2026-12-05 · **Status:** Proposed
+- **Context:** Phase 7 writes the README for reviewers (ML/AI engineer and data scientist roles). The project rule is "no fake numbers"; several useful figures are sums of measured rows (cost per replay month, highest day) or come from the dashboard.
+- **Options considered:**
+  - (a) Every number in the README has a row in `reports/metrics.csv`; numbers that are sums or rounding of rows say so; a "What does not work well" section lists the July 4 miss, the September loss, the unexplained June drop, quiet-zone error and unverified items — proposed.
+  - (b) Results only, no limits section — reads better but hides the September loss and the June drop, which a reviewer would find in the dashboard anyway.
+  - (c) No numbers, link to the docs only — safe but gives a reviewer nothing to check quickly.
+- **Decision:** pending owner approval.
+- **Factors:** the README is the first thing a reviewer reads; checkable numbers and stated limits make the project credible.
+- **Trade-offs accepted:** the README shows weaknesses up front; numbers will go stale if more months are replayed (update with each new run).
+- **Expected effect:** a script check finds no README number without a metrics row except the named sums and roundings.
+- **Actual measured effect:** (2026-12-05) check run in Phase 7: all README numbers found in `reports/metrics.csv` except 2.7 / 8.46 (sums, named in the text), 0.16 / 0.76 / 2.07 (rounded range ends) and 0.5% / 7.1% / 28.9% (biases rounded from 0.0046 / −0.0706 / 0.2885).
+- **Evidence:** `README.md`, `reports/metrics.csv`
+- **Related:** D-05, D-47, D-48
