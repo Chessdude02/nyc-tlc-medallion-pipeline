@@ -795,7 +795,7 @@ jobs `replay_land.py`, `retrain_evaluate.py`, `batch_score.py`; `resources/repla
 
 **Pending owner decisions:** approve or change D-41 to D-45.
 
-### Phase 6: monitoring + scale-up (started 2026-12-02)
+### Phase 6: monitoring + scale-up (2026-12-02 to 2026-12-05)
 
 **Built so far:** 6 monitoring queries (`src/dashboards/sql/`), `scripts/build_dashboard.py` → `src/dashboards/nyc_taxi_monitoring.lvdash.json`,
 `resources/dashboard.yml`, `warehouse_id` lookup variable, CI check for the dashboard JSON; `tests/test_dashboard_sql.py` runs every
@@ -867,14 +867,25 @@ in the repo broke a second test run). Decisions D-47 (dashboard), D-48 (scale-up
   investigated. Open: the daily forecast chart showed only May–July, not Aug/Sep. The chart's base query run in the SQL editor returns all
   4 versions and 35 days (v5 May 1–7, v6 Jun 1–Jul 7, v8 Aug 1–7, v9 Sep 1–7), so the data is right. (2026-12-05) After a widget refresh the chart shows all 5 weeks: confirmed stale widget result.
 
-**Open items:** forward-week scores for Aug/Sep on the dashboard; step-2 cost; D-50
-decision; redeploy check for the sort fix.
+- **Billing, UTC 2026-12-04:** 4.70 DBU (job 820602684737503 1.76, SQL warehouse 1.44, pipeline 0.92, job 766159197209305 0.58).
+  September replay ≈ 2.68 DBU (job + pipeline), same as July (2.65).
+
+**Phase 6 summary.** Built: monitoring dashboard (D-47), scale-up to 15 months in two steps (D-48), quarantine fix for refund
+reversals (D-49), sorted dashboard tables. Data now 2025-07..2026-09: bronze 58,218,617, silver 56,841,028, quarantine 2.37%.
+Replays decided by D-46 on real months: 2026-07 and 2026-08 promote LightGBM (v8, v9); 2026-09 falls back to the historical mean (v11).
+Forward weeks WAPE 0.167–0.229 except the July 4 week (0.406). Cost ≈2.7 DBU per replay month; highest day 8.46 DBU; no quota stop.
+Commits on `phase-6-monitoring`: see `git log main..phase-6-monitoring`.
+
+**Open items (carried to Phase 7):** D-50 stays Proposed (holiday feature; the Labor Day week was *over*-corrected, so more holiday
+flags alone may not help; a same-week-last-year feature is the other candidate); the June 2026 quiet/mid-zone drop is unexplained;
+2025-07..09 quarantine 3.2–3.5% vs ~2% in 2026, not investigated; job names for ids 820602684737503 / 766159197209305 not confirmed.
 
 **Next actions**
 - [x] Owner: deploy the dashboard and send screenshots (2026-12-03: tables render)
-- [ ] Owner: `git pull`, `databricks bundle deploy`, check the Forecast weeks table is sorted by week
+- [x] Owner: redeploy; tables sorted (2026-12-04); daily chart needed a widget refresh
 - [x] Owner: billing queries — readable on Free Edition; numbers recorded
 - [x] Owner: approve D-47, D-48, D-49 (2026-12-03)
 - [x] Owner: D-49 pipeline update + report (2026-12-03: ok, +638,529 silver rows)
-- [ ] Owner: D-48 step 2 (only after the D-49 report is ok): land 2025-07..09, put 2026-08..09 in `replay/`, two `replay_retrain` runs on separate days
-- [ ] Owner: approve, change or reject D-50
+- [x] Owner: D-48 step 2 (2026-12-03/04): 15 months landed, 2026-08 and 2026-09 replayed
+- [ ] Owner: D-50 — decide in Phase 7 (stays Proposed)
+- [ ] Owner: merge `phase-6-monitoring` into `main`, then say "go" for Phase 7
